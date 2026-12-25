@@ -56,7 +56,8 @@ Ghosts don't stack: when patrolling, they pick different areas.
 
 ## Flashlight battery (step 8)
 - 120 s of light when full, drains only while on. Starts full. Battery bar on the HUD.
-- Below 20% the light dims and flickers. At 0 it turns off and F only clicks.
+- Below 20% the light dims and flickers. At 0 it turns off.
+- **Empty:** F gives 2 s of weak, flickering light, then nothing for 6 s. The ghost sees the player from 25 m during those 2 s, as with a normal light.
 - A battery adds 60 s, up to full. If the flashlight is already full, the battery stays there.
 - At most 3 batteries in the building at once, on different floors. 30 s after one is taken a new one appears at a random spot the
   player can reach, at least 25 m from the player and out of sight.

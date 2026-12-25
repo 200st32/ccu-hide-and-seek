@@ -50,6 +50,7 @@ Object.assign(play, {
   caught(){ const t = ac.currentTime; tone('sine', 150, 28, t, 0.9, env(t, 1, 0.004, 1)); hiss(t, 0.5, 'lowpass', 500, 1, env(t, 0.6, 0.005, 0.5)); tone('sawtooth', 233, 110, t, 0.8, env(t, 0.18, 0.01, 0.8)); tone('sawtooth', 247, 104, t, 0.8, env(t, 0.18, 0.01, 0.8)); },
   item(){ const t = ac.currentTime; [659, 880, 1319].forEach((f, i) => tone('triangle', f, f, t + i*0.09, 0.3, env(t + i*0.09, 0.2, 0.006, 0.35))); },
   click(){ const t = ac.currentTime; hiss(t, 0.02, 'highpass', 2500, 1, env(t, 0.25, 0.001, 0.025)); },
+  spare(){ const t = ac.currentTime; for (const d of [0, 0.09, 0.31, 0.7, 1.15, 1.6]) hiss(t + d, 0.05, 'bandpass', 3200 + Math.random()*1500, 3, env(t + d, 0.12, 0.002, 0.06)); tone('sawtooth', 100, 92, t, 1.9, env(t, 0.03, 0.02, 1.95)); },   // crackle of the empty flashlight
   buzz(place){ const t = ac.currentTime, g = env(t, 0.05, 0.01, 0.16, place); tone('square', 120, 120, t, 0.14, g); hiss(t, 0.1, 'highpass', 4000, 1, env(t, 0.05, 0.002, 0.1, place)); },
   won(){ const t = ac.currentTime; [392, 523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, t + i*0.13, 0.6, env(t + i*0.13, 0.22, 0.01, 0.7))); },
   over(){ const t = ac.currentTime; [196, 185, 147].forEach((f, i) => tone('sawtooth', f, f*0.97, t + i*0.4, 0.8, (() => { const b = ac.createBiquadFilter(); b.frequency.value = 600; b.connect(env(t + i*0.4, 0.3, 0.03, 0.9)); return b; })())); },

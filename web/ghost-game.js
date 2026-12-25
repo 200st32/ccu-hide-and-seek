@@ -10,7 +10,7 @@
 //   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
 // The player is {x, y, z, light, kneel, look, pick}: look = heading of the view, pick = id of the thing to pick up now (from game.target),
-// view = {x, y, z, dx, dy, dz}: the camera and its direction (unit vector), so that the thing nearest the screen centre is chosen.
+// spark = true: F pressed with an empty flashlight. view = {x, y, z, dx, dy, dz}: the camera and its direction (unit vector), so that the thing nearest the screen centre is chosen.
 
 export const GAME = {
   LIVES: 3,
@@ -34,6 +34,7 @@ export const GAME = {
   BATTERY_S: 120, BATTERY_ADD_S: 60, BATTERY_LOW: 0.2, BATTERY_FULL: 0.995,   // seconds of light; one battery adds; dim below this share; counts as full from here
   BATTERY_COUNT: 3, BATTERY_RESPAWN_S: 30, BATTERY_MIN_DIST: 25,   // batteries lying around, each on its own floor
   BATTERY_GLINT: 10, BATTERY_DIM: 0.3,         // sparkles in the beam up to this distance (m); brightness left when almost empty
+  SPARE_S: 2, SPARE_WAIT_S: 6, SPARE_LIGHT: 0.5,   // empty: F still gives this many seconds of weak light (share of the full beam), then this long nothing. The ghost sees it like a normal light
   // reactions
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
   PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
@@ -106,7 +107,7 @@ export function findPath(world, nav, a, b, climb = false){
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
 export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, battery:GAME.BATTERY_S, batteries:[], respawn:[],
+  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, spare:0, spareWait:0, battery:GAME.BATTERY_S, batteries:[], respawn:[],
     items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
@@ -234,6 +235,8 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     return false;
   }
   function power(dt, pl){
+    if (game.spare > 0 && (game.spare = Math.max(0, game.spare - dt)) === 0) emit('spareoff');
+    else if (game.spare === 0 && game.spareWait > 0) game.spareWait = Math.max(0, game.spareWait - dt);
     if (pl.light && game.battery > 0){
       const low = GAME.BATTERY_LOW*GAME.BATTERY_S, was = game.battery; game.battery = Math.max(0, was - dt);
       if (was > low && game.battery <= low) emit('batterylow');
@@ -279,7 +282,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
   }
   if (nav.nodes.some(n => n.floor != null)) for (let i = 0; i < GAME.BATTERY_COUNT; i++) if (!placeBattery(player)) game.respawn.push(1);
   function tick(dt, pl){
-    power(dt, pl); pl.light = pl.light && game.battery > 0;
+    power(dt, pl); pl.light = (pl.light && game.battery > 0) || game.spare > 0;
     game.time += dt;
     if (game.timeLeft > 0 && (game.timeLeft -= dt) <= 0){
       if (game.ghosts.length < GAME.MAX_GHOSTS) emit('newghost', game.addGhost(spawnSpot(pl)), {count:game.ghosts.length});
@@ -310,6 +313,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
       const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light, kneel:pl.kneel});
     }
     if (pl.pick != null && game.status === 'playing') pickUp(pl);
+    if (pl.spark && game.status === 'playing' && game.battery <= 0 && game.spare === 0 && game.spareWait === 0){ game.spare = GAME.SPARE_S; game.spareWait = GAME.SPARE_WAIT_S; emit('spare'); }
     return game.events;
   };
   return game;
