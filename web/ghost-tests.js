@@ -47,6 +47,12 @@ export function runRuleTests(){
     s.run(5); const pt = s.has('patrol'); check('lost: runs to the last seen place, searches 8 s, patrols', !!l && !!pt && Math.abs(pt.t - l.t - 8) < 0.05, `${(pt?.t - l?.t).toFixed(2)} s`); }
   { const s = setup({at:[0, 0, 12], walls:[[-4, 5, 4, 6]]}); s.g.state = 'chase'; s.g.lastSeen = {x:0, y:0, z:12}; s.run(6); check('finds the way round a wall to the player', s.game.lives < GAME.LIVES); }
   { const s = setup({at:[0, 0, 0.9], walls:[[-4, 0.35, 4, 0.6]], heading:Math.PI}); s.g.state = 'frozen'; s.g.timer = 0.1; s.run(0.3); check('no catch through a wall', s.game.lives === GAME.LIVES); }
+  { const world = fieldWorld(), nodes = []; for (const y of [0, 4, 8]) for (let x = -30; x <= 30; x += 10) nodes.push({x, y, z:0});
+    const pl = {x:-25, y:0, z:30, light:false}, game = createGame({world, nav:{nodes, links:nodes.map(() => [])}, player:pl}), log = [];
+    for (let t = 0; t < 299.5; t += 0.5) log.push(...game.update(0.5, pl)); const before = game.ghosts.length, left = game.timeLeft; log.push(...game.update(1, pl), ...game.update(30, pl));
+    const e = log.filter(e => e.type === 'second'), g = game.ghosts[0];
+    check('5:00 countdown, then exactly one more ghost', before === 0 && left > 0 && left < 1.1 && e.length === 1 && game.ghosts.length === 1 && game.timeLeft === 0);
+    check('the second ghost starts on another floor, far away', !!g && g.pos.y >= 4); }
   { const items = [1, 2, 3, 4, 5].map(i => ({id:'i' + i, spots:[{x:-20 + i*5, y:0.8, z:20}, {x:-20 + i*5, y:0.8, z:-20}]})), world = fieldWorld([[-6, 18.8, -4, 19]]);
     const play = seed => { let s = seed; return createGame({world, nav:buildNav(world, [{x:0, y:0, z:0}], 1), player:{x:0, y:0, z:0, light:true}, items, rng:() => (s = s*16807 % 2147483647)/2147483647}); };
     const both = new Set(); for (let s = 1; s < 60; s++) play(s*7919).items.forEach((it, i) => both.add(i + ':' + Math.sign(it.spot.z)));

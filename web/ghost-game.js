@@ -11,6 +11,7 @@
 
 export const GAME = {
   LIVES: 3,
+  COUNTDOWN_S: 300, SECOND_MIN_DIST: 40, SECOND_FLOOR_GAP: 3,   // at 0:00 a second ghost appears, at least this far away and this much higher / lower
   PICK_DIST: 1.6, PICK_DY: 1.8,                // items are picked up by walking up to them (and seeing them)
   // ghost movement
   PATROL_SPEED: 3, CHASE_SPEED: 8.25,          // m/s (player: jog 4.5, sprint 7.5)
@@ -85,10 +86,10 @@ export function findPath(world, nav, a, b, climb = false){
 
 // ---------- game ----------
 // player passed to update(): {x, y, z, light} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
-//   spotted, turnstop, lost, patrol, door, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won
+//   spotted, turnstop, lost, patrol, door, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, second (second ghost)
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
 export function createGame({world, nav, player, items = [], rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, immune:0, ghosts:[], bush:null, events:[], side:null,
+  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:GAME.COUNTDOWN_S, immune:0, ghosts:[], bush:null, events:[], side:null,
     items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
@@ -208,8 +209,15 @@ export function createGame({world, nav, player, items = [], rng = Math.random}){
     const side = world.exitSide?.(pl.x, pl.y, pl.z) ?? null, left = game.side === 'in' && side === 'out'; game.side = side;
     if (left && game.items.length){ if (game.items.every(i => i.found)){ game.status = 'won'; emit('won'); } else emit('notyet', null, {missing:game.items.filter(i => !i.found).length}); }
   }
+  // where the second ghost appears: indoors, on another floor, far away
+  function secondSpot(pl){
+    const far = nav.nodes.filter(n => n.patrol !== false && Math.abs(n.y - pl.y) >= GAME.SECOND_FLOOR_GAP), ok = far.filter(n => flat(n, pl) >= GAME.SECOND_MIN_DIST);
+    if (ok.length) return ok[Math.floor(rng()*ok.length)];
+    return (far.length ? far : nav.nodes).reduce((a, b) => flat(b, pl) > flat(a, pl) ? b : a);
+  }
   function tick(dt, pl){
     game.time += dt;
+    if (game.timeLeft > 0 && (game.timeLeft -= dt) <= 0){ game.timeLeft = 0; emit('second', game.addGhost(secondSpot(pl))); }
     vel = {x:(pl.x - prev.x)/dt, z:(pl.z - prev.z)/dt}; prev = copy(pl);
     if (game.immune > 0 && (game.immune -= dt) <= 0){ game.immune = 0; emit('vulnerable'); }
     goals(pl); if (game.status !== 'playing') return;
