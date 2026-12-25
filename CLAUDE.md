@@ -103,6 +103,14 @@ the official floor map) + Kai's description. Standalone page (index.html links t
     Never use the Google Maps reference images as textures (see `student_activity_center/REFERENCE_NOTES.md`).
   - Atrium roof: sawtooth glass + steel space frame (8 instanced modules) on tall round columns; entrance has a flat
     teal-glass canopy (camera occluder) with the 活動中心 band on the beam over the doors.
+  - Realism pass: `worldPatch(mat, key, {vert, frag})` injects world-space GLSL (WebGL path only; give every material its own key):
+    weathering on plaster/concrete, salmon tint on the mosaic, window panes that reflect the sky (`glassMask` roughness/metalness,
+    per-pane tint + curtains), rippling lake, tile gloss. Trees/shrubs = instanced leaf cards (`treeModel`, `leafTex`) with wind;
+    leaves near the camera dissolve. Grass blades = one instanced patch that follows the player (`GRASS_N`, `GRASS_R`).
+    FXAA after OutputPass. All these textures are drawn in code (no image files).
+  - Shadow map is redrawn every other frame (`autoUpdate = false`, WebGL only), so F3 draw calls alternate between two values.
+    On a slow GPU `dynamicResolution` runs `lowSteps` after hitting PR_MIN: no grass blades, then no leaf shadows (`?low` forces both).
+    The "≥ 60 fps" figure below is from before this pass: re-measure with `?bench`.
   - Camera: pitch −1.05..1.25; every camera sample is lifted ≥ 0.5 m above the floor under it; signs, railings and
     glass are not camera occluders (`cam:false`).
   - Performance: pixel ratio cap 1.5 + dynamic resolution (drops once, floor 1.0, if frames > 18.5 ms); one shadow
@@ -128,4 +136,3 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 ## Conventions
 - Kai prefers step-by-step progress with something runnable after each step, and concise explanations.
 - Keep tunables as named constants at the top of their section (FLOOR, WALK, SPRINT, JUMP, SENS_X, ...).
-- Note: the folder name contains `&` — always quote paths in shell commands.
