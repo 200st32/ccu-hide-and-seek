@@ -54,6 +54,10 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **Catching** also works from behind, but not through walls, and not while the player is hidden in a bush.
 - **While immune** the player can still be seen and chased, just not caught.
 - In a chase the ghost can climb anything the player can jump onto (planters, counters), so there is no safe spot on top of things.
+- **Flashlight:** on at the start, F (or the 手電筒 button) toggles it. It stutters when the ghost is within 9 m (looks only, no effect on the rules).
+- **The ghost** is 夜巡管理員 The Night Warden: a caretaker's ragged raincoat with nobody inside, with the building's keys on its belt.
+  Eyes: amber = patrolling, red = it has seen you, blue = frozen.
+- **Sounds** (M = mute): heartbeat faster as a ghost gets near, its boots and keys (from its direction, muffled on other floors), scream, doors, wind.
 - **Doors:** the ghost opens a closed door on its way and closes it behind it, except in a chase. An open door it left behind is a clue.
 - **Items** are picked up by walking up to them (1.6 m, not through walls). The checklist names both possible places (hidden on phones to save space).
 - **Second ghost:** a random indoor place at least 40 m away on another floor. Both ghosts share the player's immunity; only the one that caught freezes.

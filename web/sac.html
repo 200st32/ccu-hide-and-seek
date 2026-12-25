@@ -51,12 +51,21 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 #joy i{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(255,255,255,.7)}
 #jumpBtn{position:fixed;right:calc(22px + env(safe-area-inset-right));bottom:calc(28px + env(safe-area-inset-bottom));width:76px;height:76px;border-radius:50%;border:2px solid rgba(255,255,255,.75);background:rgba(0,0,0,.35);color:#fff;font:800 15px/1.1 "Noto Sans TC",sans-serif;display:none;touch-action:none;user-select:none;-webkit-user-select:none;z-index:3}
 #jumpBtn.on{background:rgba(255,255,255,.4)}
+#flashBtn{position:fixed;right:calc(112px + env(safe-area-inset-right));bottom:calc(34px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.6);background:rgba(0,0,0,.35);color:#fff;font:800 12px/1.2 "Noto Sans TC",sans-serif;display:none;touch-action:none;user-select:none;-webkit-user-select:none;z-index:3}
+#flashBtn.on{background:rgba(255,214,110,.85);color:#2a2310}
+.night.touch #flashBtn{display:block}
+#help2{display:none}
+.night #help2{display:inline}
+.night #game{background:#070b15}
+#vig{inset:0;display:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(0,0,0,.6) 100%)}
+.night #vig{display:block}
 #mhelp{left:50%;transform:translateX(-50%);bottom:112px;font-size:12px;display:none;text-align:center}
 #stats{position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(64px + env(safe-area-inset-top));z-index:4;background:rgba(0,0,0,.7);color:#bff5c8;font:12px/1.45 ui-monospace,Menlo,monospace;padding:6px 10px;border-radius:6px;white-space:pre;display:none;pointer-events:none}
 #testout{position:fixed;left:10px;top:60px;z-index:9;background:#fff;color:#000;font:12px/1.4 monospace;padding:8px;max-width:90vw;white-space:pre-wrap;display:none}
 @media(max-width:600px),(max-height:500px){#mini{width:160px;height:100px}#help{display:none}#title b{font-size:18px}#title span{display:none}#where{top:auto;bottom:calc(40px + env(safe-area-inset-bottom));font-size:13px;padding:4px 12px}#info{display:none}}
 @media(max-height:500px){#mini{width:136px;height:85px}#start div{padding:18px 22px}#start h1{font-size:22px}#start p{margin-bottom:10px}}
 #lives{top:54px;left:50%;transform:translateX(-50%);display:none;font-size:26px;line-height:1;color:#ff4b4b;letter-spacing:4px}
+#lives,#clock{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
 #clock{top:84px;left:50%;transform:translateX(-50%);display:none;font-size:24px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
 #clock.soon{color:#ff6a5a;animation:beat 1s infinite}
 #clock.two{color:#ff6a5a;font-size:17px}
@@ -77,6 +86,7 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 #items .exit{border-top:1px solid rgba(255,255,255,.25);margin-top:4px;padding-top:6px;opacity:.6}
 #items .exit.go{opacity:1;color:#ffd34d}
 .touch #items{bottom:calc(114px + env(safe-area-inset-bottom));font-size:12px;padding:6px 10px}
+@media(orientation:portrait){.night.touch #flashBtn{right:calc(28px + env(safe-area-inset-right));bottom:calc(114px + env(safe-area-inset-bottom))}.night.touch #items{bottom:calc(190px + env(safe-area-inset-bottom))}}
 .touch #items li{padding:1px 0}
 .touch #items small{display:none}
 .touch #toast{width:max-content;max-width:min(92vw,400px);top:16%;font-size:15px;padding:8px 14px}
@@ -111,14 +121,16 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 </head>
 <body>
 <canvas id="game"></canvas>
+<div class="hud" id="vig"></div>
 <div class="hud" id="title"><b>中正大學 · 活動中心</b><span>Student Activity Center · step 2 (one building)</span></div>
 <div class="hud" id="where"><i id="flr">3F</i><span id="place">正門 Main Entrance</span></div>
 <canvas class="hud" id="mini" width="500" height="312"></canvas>
-<div class="hud" id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump<br>Move mouse to look &nbsp; Scroll to zoom &nbsp; <span id="lock">Click to lock mouse</span></div>
+<div class="hud" id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump<br>Move mouse to look &nbsp; Scroll to zoom &nbsp; <span id="lock">Click to lock mouse</span><span id="help2"><br><kbd>F</kbd> 手電筒 flashlight &nbsp; <kbd>E</kbd> 門 door &nbsp; <kbd>M</kbd> 聲音 sound</span></div>
 <div class="hud" id="stam"><i></i></div>
 <button id="doorBtn" type="button">開門 Open door <kbd>E</kbd></button>
 <div class="hud" id="info"></div>
 <div id="joy"><i></i></div>
+<button id="flashBtn" type="button" aria-label="手電筒 Flashlight" aria-pressed="true">手電筒<br>Light</button>
 <button id="jumpBtn" aria-label="Jump">跳<br>Jump</button>
 <div class="hud" id="mhelp">左半邊拖曳移動（推到底衝刺）· 右半邊拖曳看 <br>Drag left side to move (push far to sprint) · drag right side to look</div>
 <pre id="testout"></pre>
@@ -175,8 +187,7 @@ try {
   scene.environmentIntensity = ENV_INT;
   scene.background = hdr; scene.backgroundIntensity = 0.9;
 } catch (e){ console.warn('HDRI not loaded', e); }
-scene.add(new THREE.HemisphereLight(0xdcebfa, 0xb8a48c, HEMI_INT));
-scene.add(new THREE.AmbientLight(0xfff4e6, AMB_INT));        // small fill so deep interiors stay readable
+const hemi = new THREE.HemisphereLight(0xdcebfa, 0xb8a48c, HEMI_INT), ambient = new THREE.AmbientLight(0xfff4e6, AMB_INT); scene.add(hemi, ambient);        // small fill so deep interiors stay readable
 const sun = new THREE.DirectionalLight(0xfff1d6, SUN_INT);
 sun.position.set(55, 95, 35); sun.target.position.set(0, 0, 0);
 sun.castShadow = true;
@@ -446,16 +457,16 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.05, 0.98, 0.93), smoothstep(0.35, 0.75, vnoise(w / 14.0 + 5.0))); }`);
 };
 // ---------- world-space shader patches (WebGL path): weathering, window reflections, water, foliage ----------
-const TIME = {value: 0};
+const TIME = {value: 0}, NIGHT_U = {value: 0};                       // NIGHT_U: 0 day, 1 night (ghost mode)
 const GLSL_NOISE = `
-varying vec3 vWP; uniform float uTime;
+varying vec3 vWP; uniform float uTime, uNight;
 float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ return vn(p)*0.55 + vn(p*2.7 + 9.1)*0.3 + vn(p*7.3 + 3.7)*0.15; }`;
 function worldPatch(m, key, {vert = '', frag = [], uniforms = {}}){
   m.customProgramCacheKey = () => key;
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, {uTime: TIME}, uniforms);
+    Object.assign(sh.uniforms, {uTime: TIME, uNight: NIGHT_U}, uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform float uTime;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vert)
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -507,7 +518,7 @@ const leafMat = (map, tint, key, wind) => worldPatch(new THREE.MeshStandardMater
   frag: [['#include <map_fragment>', `{ vec2 tx = vMapUv*256.0; float lod = max(0.0, 0.5*log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx))))); diffuseColor.a *= 1.0 + lod*0.28;
   float dv = length(vViewPosition); if (dv < 3.2 && h21(gl_FragCoord.xy) > smoothstep(1.0, 3.2, dv)) discard; }`],
   ['#include <normal_fragment_begin>', 'normal = normalize(vNormal); nonPerturbedNormal = normal;'],
-  ['#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb*vec3(0.95, 1.1, 0.45)*0.22;`]]});
+  ['#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb*vec3(0.95, 1.1, 0.45)*0.22*(1.0 - 0.98*uNight);`]]});
 const NOCAST = new Set(['glass', 'roofGlass', 'canopyGlass', 'railP', 'lamp', 'water', 'grass', 'road']);
 
 // ---------- geometry buckets: everything static is merged per material at the end ----------
@@ -659,7 +670,8 @@ function railing(ax, az, bx, bz, y, gaps = []){
 const railX = (x0, x1, z, y, gaps = []) => railing(x0, z, x1, z, y, gaps.map(([a, b]) => [a - x0, b - x0]));
 const railZ = (x, z0, z1, y, gaps = []) => railing(x, z0, x, z1, y, gaps.map(([a, b]) => [a - z0, b - z0]));
 function pillar(x, z, y0, y1, r = 0.45){ put(cylGeo(x, z, y0, y1, r), 'concrete'); col(circlePts(x, z, r, 8), y0, y1); }
-function lamp(x, z, y, w = 1.2, d = 0.3){ put(prismGeo(rect(x - w/2, z - d/2, x + w/2, z + d/2), y - 0.04, y), 'lamp', false); }
+const LAMPS = [];                                                      // every ceiling lamp [x, y, z, w, d]: some still flicker in ghost mode
+function lamp(x, z, y, w = 1.2, d = 0.3){ LAMPS.push([x, y, z, w, d]); put(prismGeo(rect(x - w/2, z - d/2, x + w/2, z + d/2), y - 0.04, y), 'lamp', false); }
 function floorF(pts, y, key, holes){ put(flatGeo(pts, y, holes), key, false); }
 
 // ramps: footprint polygon whose walkable top is a function (stairs are drawn as steps but walked as a smooth ramp)
@@ -787,7 +799,7 @@ function solidAt(x, y, z){                         // camera occlusion
 
 // ---------- signs (unlit canvas planes) ----------
 // signs are packed into atlas pages (shelf packing): one canvas texture + one merged mesh per page → 1 draw call per page
-const ATLAS = 2048, SIGN_W = 512, signPages = [];
+const ATLAS = 2048, SIGN_W = 512, signPages = [], NIGHT_DIM = [];      // NIGHT_DIM: unlit materials to darken at night [material, colour]
 function signSlot(Hh){
   let pg = signPages[signPages.length - 1];
   const fits = p => (p.x + SIGN_W <= ATLAS && p.y + Math.max(p.rowH, Hh) <= ATLAS) || p.y + p.rowH + Hh <= ATLAS;
@@ -834,7 +846,8 @@ function signV(text, x, y, z, rotY, w, h, bg = '#264d3a', fg = '#fff'){
 function flushSigns(){
   for (const pg of signPages){
     const t = new THREE.CanvasTexture(pg.c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true;
-    scene.add(new THREE.Mesh(mergeGeometries(pg.geos, false), new THREE.MeshBasicMaterial({map:t})));
+    const m = new THREE.MeshBasicMaterial({map:t}); NIGHT_DIM.push([m, 0x2a2e36]);
+    scene.add(new THREE.Mesh(mergeGeometries(pg.geos, false), m));
   }
 }
 const split = n => { const i = n.indexOf(' '); return i < 0 ? [n, ''] : [n.slice(0, i), n.slice(i + 1)]; };
@@ -2406,7 +2419,7 @@ diffuseColor.rgb = mix(vec3(0.045, 0.07, 0.022), mix(vec3(0.115, 0.165, 0.05), v
   [['#8fa9b3', 58, 16, 3], ['#75917f', 84, 9, 7], ['#5d7a5a', 100, 4, 60]].forEach(([c, y0, amp, f], k) => { hg.fillStyle = c; hg.beginPath(); hg.moveTo(0, 128);
     for (let x = 0; x <= 2048; x += 2){ const t = x/2048*TAU; hg.lineTo(x, y0 - amp*(Math.sin(t*f + k)*0.5 + Math.sin(t*(f*2 + 1) + k*2)*0.3 + Math.sin(t*(f*5 + 2))*0.2) - (k ? Math.abs(Math.sin(t*(190 + k*70)))*3 : 0)); } hg.lineTo(2048, 128); hg.fill(); });
   const ht = new THREE.CanvasTexture(hc); ht.colorSpace = THREE.SRGBColorSpace; ht.wrapS = THREE.RepeatWrapping;
-  const hills = new THREE.Mesh(new THREE.CylinderGeometry(395, 395, 46, 64, 1, true), new THREE.MeshBasicMaterial({map:ht, transparent:true, side:THREE.BackSide, fog:false, depthWrite:false})); hills.position.y = 20; hills.renderOrder = -1; scene.add(hills);
+  const hills = new THREE.Mesh(new THREE.CylinderGeometry(395, 395, 46, 64, 1, true), new THREE.MeshBasicMaterial({map:ht, transparent:true, side:THREE.BackSide, fog:false, depthWrite:false})); hills.position.y = 20; hills.renderOrder = -1; scene.add(hills); NIGHT_DIM.push([hills.material, 0x0c121d]);
 }
 
 const TRIS = flush(); flushSigns(); flushProps();
@@ -2449,7 +2462,7 @@ function doorUI(){
   }
 }
 let ghostGame = null;
-const toggleDoor = () => { if (!doorNear) return; const o = !doorNear.target; setDoor(doorNear, o); if (doorNear.pair) setDoor(doorNear.pair, o); };
+const toggleDoor = () => { if (!doorNear) return; const o = !doorNear.target; if (ghostGame) snd.sound('door', {pan:0, gain:0.8}, !o); setDoor(doorNear, o); if (doorNear.pair) setDoor(doorNear.pair, o); };
 doorBtn.addEventListener('click', e => { e.stopPropagation(); toggleDoor(); });
 doorBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); toggleDoor(); }, {passive:false});
 addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) toggleDoor(); });
@@ -2916,17 +2929,116 @@ const ITEMS = [
   {id:'guitar', zh:'吉他', en:'Guitar', hint:'吉他社 (3F) / 演藝廳後台 Back stage (1F)', spots:[{at:'吉他社', ...clubTable('吉他社')}, {at:'後台', x:-68.9, y:2.0, z:-23.3}]},
 ];
 
-// ---------- ghost: placeholder model (the real one comes in step 5) ----------
-const GHOST_EYE = {calm:0xffd34d, angry:0xff2a1a, frozen:0x6fb7ff};
+// ---------- night: moonlight, a flashlight, and a few ceiling lamps that still flicker ----------
+const NIGHT = {sky:0x070b15, fog:[6, 130], env:0.05, moon:[0x8ea6e8, 0.5], hemi:[0x33446a, 0x141821, 0.8], ambient:[0x45557a, 0.22], exposure:1.05,
+  lampShare:0.2, lamp:[0xffdfae, 11, 9], lampLights:3,                  // share of lamps still working; colour, intensity (cd), reach (m); how many really cast light
+  flash:[0xfff1d8, 130, 32, 0.56], flashDecay:1.5};                      // colour, intensity, reach, half angle
+const flash = {on:true, spot:new THREE.SpotLight(NIGHT.flash[0], 0, NIGHT.flash[2], NIGHT.flash[3], 0.55, NIGHT.flashDecay)};
+const hash = n => { const s = Math.sin(n*127.1)*43758.5453; return s - Math.floor(s); };
+let night = null;
+function setNight(){
+  if (night) return;
+  scene.background = new THREE.Color(NIGHT.sky); scene.fog.color.setHex(NIGHT.sky); [scene.fog.near, scene.fog.far] = NIGHT.fog; scene.environmentIntensity = NIGHT.env;
+  sun.color.setHex(NIGHT.moon[0]); sun.intensity = NIGHT.moon[1]; hemi.color.setHex(NIGHT.hemi[0]); hemi.groundColor.setHex(NIGHT.hemi[1]); hemi.intensity = NIGHT.hemi[2];
+  ambient.color.setHex(NIGHT.ambient[0]); ambient.intensity = NIGHT.ambient[1]; renderer.toneMappingExposure = NIGHT.exposure; NIGHT_U.value = 1;
+  for (const [m, c] of NIGHT_DIM) m.color.setHex(c); MAT.lamp.color.setHex(0x15171b);
+  document.body.classList.add('night');
+  { const p = []; for (let i = 0; i < 500; i++){ const a = hash(i)*TAU, h = 0.12 + hash(i + .5)*0.85, r = Math.sqrt(1 - h*h); p.push(380*r*Math.cos(a), 380*h, 380*r*Math.sin(a)); }          // stars
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xaab8d8, size:1.6, sizeAttenuation:false, fog:false}))); }
+  const on = LAMPS.filter((l, i) => hash(i + 3.3) < NIGHT.lampShare).map(([x, y, z, w, d], i) => ({x, y, z, w, d, bad:hash(i + 9.1) < 0.45, seed:hash(i)*100, v:1}));
+  const glow = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.05, 1), new THREE.MeshBasicMaterial({color:0xffffff}), on.length), M = new THREE.Matrix4(); glow.frustumCulled = false;
+  on.forEach((l, i) => { glow.setMatrixAt(i, M.makeScale(l.w + 0.02, 1, l.d + 0.02).setPosition(l.x, l.y - 0.02, l.z)); glow.setColorAt(i, new THREE.Color(1, 1, 1)); }); scene.add(glow);
+  const pool = Array.from({length:NIGHT.lampLights}, () => { const p = new THREE.PointLight(NIGHT.lamp[0], 0, NIGHT.lamp[2], 1.6); scene.add(p); return {p, l:null, fade:0}; });
+  scene.add(flash.spot, flash.spot.target);
+  night = {on, glow, pool, buzz:0, col:new THREE.Color()};
+}
+// brightness of one lamp now: a good one dips now and then, a bad one stutters and goes dark for a while
+function lampLevel(l, t){
+  const k = Math.floor(t*14), n = hash(k + l.seed*31), slow = Math.sin(t*0.7 + l.seed) + Math.sin(t*0.31 + l.seed*2);
+  if (l.bad) return slow < -0.5 ? 0.03 : n < 0.38 ? 0.08 : 0.55 + 0.45*n;
+  return slow < -1.7 && n < 0.6 ? 0.15 : 0.96 + 0.04*n;
+}
+function updateNight(dt, t, near){
+  const p = player.pos, c = night.col, away = l => Math.hypot(l.x - p.x, l.z - p.z) + Math.max(0, Math.abs(l.y - 1.8 - p.y) - 1.5)*4;
+  night.on.forEach((l, i) => { l.v = lampLevel(l, t); night.glow.setColorAt(i, c.setHex(NIGHT.lamp[0]).multiplyScalar(0.03 + l.v)); }); night.glow.instanceColor.needsUpdate = true;
+  // the few real lights sit at the nearest working lamps; one that has to move fades out first
+  const want = night.on.map(l => [away(l), l]).filter(a => a[0] < 26).sort((a, b) => a[0] - b[0]).slice(0, night.pool.length).map(a => a[1]);
+  for (const s of night.pool){
+    const keep = s.l && want.includes(s.l); s.fade = Math.max(0, Math.min(1, s.fade + (keep ? dt : -dt)*4));
+    if (!keep && s.fade <= 0){ s.l = want.find(l => !night.pool.some(o => o.l === l)) ?? null; if (s.l) s.p.position.set(s.l.x, s.l.y - 0.25, s.l.z); }
+    s.p.intensity = s.l ? NIGHT.lamp[1]*s.l.v*s.fade : 0;
+  }
+  if ((night.buzz -= dt) <= 0){ night.buzz = 0.12; const l = want[0]; if (l?.bad && l.v > 0.5 && away(l) < 9 && Math.random() < 0.5) snd.sound('buzz', soundPlace(l.x, l.y - 1.6, l.z)); }
+  // flashlight: from the chest along the view, a little flatter than the camera; it stutters when the ghost is close
+  const s = flash.spot, pt = pitch*0.55 - 0.05, fx = -Math.sin(yaw), fz = -Math.cos(yaw), bad = near < 9 && hash(Math.floor(t*17)) < 0.22;
+  s.position.set(p.x + fx*0.35, p.y + 1.55, p.z + fz*0.35); s.target.position.set(s.position.x + fx*8*Math.cos(pt), s.position.y - 8*Math.sin(pt), s.position.z + fz*8*Math.cos(pt));
+  s.intensity = flash.on ? NIGHT.flash[1]*(bad ? 0.3 : 1) : 0;
+}
+const flashBtn = document.getElementById('flashBtn');
+function setFlash(on){ flash.on = on; flashBtn.classList.toggle('on', on); flashBtn.setAttribute('aria-pressed', on); }
+function toggleFlash(){ if (!ghostGame || !running) return; setFlash(!flash.on); snd.sound('click'); }
+addEventListener('keydown', e => { if (e.repeat || !ghostGame) return; if (e.code === 'KeyF') toggleFlash(); else if (e.code === 'KeyM') toast(snd.toggleMute() ? '聲音關閉 Sound off' : '聲音開啟 Sound on', 1); });
+flashBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); toggleFlash(); }, {passive:false});
+flashBtn.addEventListener('click', toggleFlash);
+for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, () => { if (ghostGame){ snd.start(); if (running) snd.ambience(true); } });   // browsers only allow sound after a click, key or touch
+
+// ---------- sound positions and rhythm ----------
+const HEAR = 5, STEP_LEN = {ghost:[1.35, 2.0], me:[1.45, 2.1]}, BEAT = {far:32, near:5, slow:1.15, fast:0.4};   // half-volume distance; m per footstep (slow, fast); heartbeat by distance (m → s)
+function soundPlace(x, y, z){
+  const dx = x - player.pos.x, dz = z - player.pos.z, d = Math.hypot(dx, dz), fl = Math.max(0, Math.abs(y - player.pos.y) - 1.5);
+  return {pan:d < 0.3 ? 0 : (dx*Math.cos(yaw) - dz*Math.sin(yaw))/d*0.8, gain:1/(1 + (d/HEAR)**2*0.5)/(1 + fl*0.35), cut:Math.max(350, 9000/(1 + d*0.12)/(1 + fl*0.8))};
+}
+let beatT = 0, myStep = 0;
+function ghostRhythm(dt, near, chased){
+  if ((beatT -= dt) <= 0 && (near < BEAT.far || chased)){
+    const k = chased ? 0 : Math.max(0, Math.min(1, (near - BEAT.near)/(BEAT.far - BEAT.near)));
+    snd.sound('beat', 0.75 - 0.6*k); beatT = BEAT.fast + (BEAT.slow - BEAT.fast)*k;
+  }
+  if (player.onGround && player.speed > 1){ const run = player.speed > (WALK + SPRINT)/2; if ((myStep += player.speed*dt) > STEP_LEN.me[+run]){ myStep = 0; snd.sound('walk', run); } }
+}
+
+// ---------- the ghost: 夜巡管理員 The Night Warden — an old caretaker's ragged raincoat with nobody in the hood, arms too long, the keys still on its belt ----------
+const GHOST_EYE = {calm:0xffa53a, angry:0xff2412, frozen:0x6fb7ff};
 function makeGhost(){
-  const g = new THREE.Group(), sheet = new THREE.MeshStandardMaterial({color:0xe9eef2, roughness:.9, emissive:0x8899aa, emissiveIntensity:.25});
-  const pts = [[0.46, 0.05], [0.4, 0.6], [0.34, 1.2], [0.33, 1.55], [0.27, 1.85], [0.14, 2.03], [0.001, 2.08]].map(([r, y]) => new THREE.Vector2(r, y));
-  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), sheet); body.castShadow = true; g.add(body);
-  const eye = new THREE.MeshBasicMaterial({color:GHOST_EYE.calm}), dark = new THREE.MeshBasicMaterial({color:0x101418});
-  for (const s of [-1, 1]){ const e = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), eye); e.position.set(s*0.11, 1.72, 0.27); g.add(e);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.5, 4, 8), sheet); arm.position.set(s*0.34, 1.3, 0.25); arm.rotation.x = -1.2; arm.castShadow = true; g.add(arm); }
-  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), dark); mouth.position.set(0, 1.52, 0.3); g.add(mouth);
-  g.userData = {eye, mouth}; scene.add(g); return g;
+  const paint = (g, c) => { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, a = new Float32Array(n*3), k = new THREE.Color(c); for (let i = 0; i < n; i++) a.set([k.r, k.g, k.b], i*3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g; };
+  const COAT = 0x1c2329, SKIN = 0x5d655f, BOOT = 0x0b0c0d, VOID = 0x020203, BRASS = 0xb08a3c;
+  const cloth = worldPatch(new THREE.MeshStandardMaterial({vertexColors:true, roughness:.7, side:THREE.DoubleSide}), 'coat', {vert:'{ float k = clamp(1.0 - position.y/1.1, 0.0, 1.0); transformed.x += k*0.06*sin(uTime*3.1 + position.y*4.0 + position.z*5.0); transformed.z += k*0.07*sin(uTime*2.3 + position.x*6.0); }'});
+  const skin = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.6, side:THREE.DoubleSide}), mesh = (list, m, parent) => { const o = new THREE.Mesh(mergeGeometries(list), m); o.castShadow = true; parent.add(o); return o; };
+  const g = new THREE.Group(), tilt = new THREE.Group(); g.add(tilt);
+  // coat: folds all the way round, a torn hem, a short cape over the shoulders
+  const coat = new THREE.LatheGeometry([[0.47, 0.22], [0.42, 0.5], [0.35, 0.85], [0.27, 1.12], [0.29, 1.4], [0.31, 1.6], [0.2, 1.74], [0.12, 1.8]].map(([r, y]) => new THREE.Vector2(r, y)), 40), cape = new THREE.LatheGeometry([[0.43, 1.28], [0.39, 1.5], [0.3, 1.68], [0.13, 1.8]].map(([r, y]) => new THREE.Vector2(r, y)), 40);
+  for (const [q, hem] of [[coat, 0.25], [cape, 1.3]]){ const p = q.attributes.position; for (let i = 0; i < p.count; i++){ const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), f = 1 + 0.09*Math.sin(a*9 + (q === cape ? 1 : 0))*Math.max(0, 1.75 - y); p.setXYZ(i, x*f, y < hem ? y - 0.16*hash(Math.round((a + 4)*6.37) + hem) + 0.05*Math.sin(a*5) : y, z*f*0.8); } q.computeVertexNormals(); }
+  const hood = new THREE.SphereGeometry(0.235, 28, 18, Math.PI/2 + 0.75, TAU - 1.5, 0, Math.PI*0.86); hood.scale(0.95, 1.22, 1.12); hood.rotateX(0.1); hood.translate(0, 1.95, 0.05);   // open towards +z
+  const inside = new THREE.SphereGeometry(0.2, 20, 14); inside.scale(0.95, 1.2, 0.85); inside.translate(0, 1.94, 0.04);
+  mesh([paint(coat, COAT), paint(cape, 0x141a1f), paint(hood, COAT), paint(inside, VOID), paint(new THREE.CylinderGeometry(0.285, 0.285, 0.06, 24).scale(1, 1, 0.82).translate(0, 1.12, 0), 0x2c1c10)], cloth, tilt);
+  // key ring
+  const keys = new THREE.Group(); keys.position.set(0.27, 1.1, 0.12); tilt.add(keys);
+  mesh([paint(new THREE.TorusGeometry(0.07, 0.008, 6, 18).translate(0, -0.07, 0), BRASS), ...[-0.5, -0.15, 0.2, 0.55].map(a => paint(new THREE.BoxGeometry(0.022, 0.13, 0.008).translate(0, -0.2, 0).rotateZ(a), BRASS))], skin, keys);
+  // arms: shoulder → elbow → long hand
+  const arm = s => { const up = new THREE.Group(), lo = new THREE.Group(); up.position.set(s*0.3, 1.6, 0); lo.position.y = -0.5; tilt.add(up); up.add(lo);
+    mesh([paint(new THREE.CylinderGeometry(0.085, 0.075, 0.54, 10).translate(0, -0.25, 0), COAT)], skin, up);
+    mesh([paint(new THREE.CylinderGeometry(0.075, 0.12, 0.46, 10, 1, true).translate(0, -0.2, 0), COAT), paint(new THREE.CylinderGeometry(0.03, 0.035, 0.32, 8).translate(0, -0.4, 0), SKIN), paint(new THREE.SphereGeometry(0.05, 10, 8).scale(0.8, 1.3, 0.5).translate(0, -0.6, 0), SKIN),
+      ...[-0.036, -0.012, 0.012, 0.036].map((x, i) => paint(new THREE.CylinderGeometry(0.011, 0.004, 0.24 + (i % 3 ? 0.05 : 0), 6).translate(0, -0.13, 0).rotateZ(x*4).translate(x, -0.63, 0.005), SKIN))], skin, lo);
+    return [up, lo]; };
+  const leg = s => { const l = new THREE.Group(); l.position.set(s*0.13, 0.62, 0); g.add(l); mesh([paint(new THREE.CylinderGeometry(0.07, 0.06, 0.55, 8).translate(0, -0.28, 0), BOOT), paint(new THREE.BoxGeometry(0.14, 0.11, 0.3).translate(0, -0.565, 0.06), BOOT)], skin, l); return l; };
+  const eye = new THREE.MeshBasicMaterial({color:GHOST_EYE.calm, fog:false, toneMapped:false}), eyes = new THREE.Mesh(mergeGeometries([-1, 1].map(s => new THREE.SphereGeometry(0.021, 10, 8).scale(1.25, 0.8, 1).translate(s*0.066, 1.985, 0.205))), eye); tilt.add(eyes);
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.05, 14, 10).translate(0, 0, 0), new THREE.MeshBasicMaterial({color:0x5a0f08, fog:false})); mouth.position.set(0, 1.86, 0.18); tilt.add(mouth);
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 1, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.7)'); gr.addColorStop(0.3, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), color:GHOST_EYE.calm, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, fog:false, opacity:0.55})); halo.scale.setScalar(0.3); halo.position.set(0, 1.985, 0.26); tilt.add(halo);
+  g.userData = {tilt, eye, halo, mouth, keys, arms:[arm(-1), arm(1)], legs:[leg(-1), leg(1)], phase:0, run:0, reach:0, open:0, half:0}; scene.add(g); return g;
+}
+function animateGhost(o, g, dt, t){
+  const u = o.userData, k = 1 - Math.exp(-dt*9), run = g.state === 'chase' ? 1 : 0, angry = run || g.state === 'scream' || g.state === 'turnstop', scream = g.state === 'scream', frozen = g.state === 'frozen';
+  u.run += (run - u.run)*k; u.reach += ((scream ? 0.75 : angry ? 1 : 0) - u.reach)*k; u.open += ((scream ? 1 : run ? 0.35 : 0) - u.open)*(1 - Math.exp(-dt*22));
+  if (g.speed > 0.1) u.phase += g.speed*dt*Math.PI/STEP_LEN.ghost[run];
+  const half = Math.floor(u.phase/Math.PI); if (half !== u.half){ u.half = half; const p = soundPlace(g.pos.x, g.pos.y, g.pos.z); snd.sound('step', p, !!run); if (half % (run ? 2 : 4) === 0) snd.sound('keys', p); }
+  const s = g.speed > 0.1 ? Math.sin(u.phase) : 0, sway = Math.sin(t*1.7 + o.id);
+  u.legs[0].rotation.x = s*(0.5 + 0.4*u.run); u.legs[1].rotation.x = -u.legs[0].rotation.x;
+  u.tilt.rotation.x = 0.1 + 0.28*u.run - 0.42*(scream ? u.open : 0); u.tilt.rotation.z = 0.05*s + 0.02*sway; u.tilt.position.y = Math.abs(Math.cos(u.phase))*0.05*(g.speed > 0.1);
+  if (scream) u.tilt.position.x = Math.sin(t*88)*0.018; else u.tilt.position.x = 0;
+  u.arms.forEach(([up, lo], i) => { const d = i ? 1 : -1; up.rotation.x = (1 - u.reach)*(-d*s*0.45 - 0.08) + u.reach*(-1.35 + d*s*0.22); up.rotation.z = d*(0.1 + 0.32*u.reach*(scream ? 1.6 : 0.4)); lo.rotation.x = -0.22 - 0.35*u.reach - 0.06*sway; });
+  u.keys.rotation.z = s*0.35; u.mouth.scale.set(0.75 + 0.2*u.open, 0.12 + 1.5*u.open, 0.5);
+  const c = frozen ? GHOST_EYE.frozen : angry ? GHOST_EYE.angry : GHOST_EYE.calm; u.eye.color.setHex(c); u.halo.material.color.setHex(c); u.halo.scale.setScalar(angry ? 0.42 : 0.3);
 }
 
 // ---------- game session + HUD ----------
@@ -2937,14 +3049,14 @@ let ghostObjs = [], toastT = 0;
 function toast(html, s = 2.5, cls = ''){ if (toastEl.className.includes('alarm') && toastT > 0 && !cls) return;   // nothing covers the second-ghost warning
   toastEl.className = 'hud ' + cls; toastEl.innerHTML = html; toastEl.style.opacity = 1; toastT = s; }
 function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i) => `<span class="${i < ghostGame.lives ? '' : 'lost'}">♥</span>`).join(''); livesEl.setAttribute('aria-label', `${ghostGame.lives} lives`); }
-const ghostPlayer = () => ({x:player.pos.x, y:player.pos.y, z:player.pos.z, light:true});   // the flashlight arrives in step 5: always on until then
+const ghostPlayer = () => Q.has('bench') ? {x:-120, y:0, z:-70, light:false} : {x:player.pos.x, y:player.pos.y, z:player.pos.z, light:flash.on};   // ?ghost&bench: nobody to catch
 const clockEl = document.getElementById('clock'), CLOCK_SOON = 30;       // the last seconds are red
 function drawClock(){
   const s = Math.ceil(ghostGame.timeLeft), txt = s > 0 ? clockText(s) : '0:00 兩隻鬼 2 ghosts';
   if (clockEl.textContent !== txt){ clockEl.textContent = txt; clockEl.className = 'hud ' + (s <= 0 ? 'two' : s <= CLOCK_SOON ? 'soon' : ''); }
 }
 function startGhost(){
-  snd.start(); toastT = 0;
+  snd.start(); snd.ambience(true); toastT = 0; setNight(); setFlash(true); beatT = 1; myStep = 0;
   player.pos.set(...GHOST_START); Object.assign(player, {vy:0, onGround:true, speed:0, stamina:1, prep:0, land:0, stepVis:0, heading:SPAWN_YAW - Math.PI});
   yaw = SPAWN_YAW; pitch = 0.28;
   ghostObjs.forEach(o => scene.remove(o));
@@ -2956,12 +3068,27 @@ function startGhost(){
   overEl.style.display = 'none'; livesEl.style.display = clockEl.style.display = 'block'; drawLives(); drawClock();
   start(); toast('找到 5 樣東西，再從三樓正門逃出去。小心鬼！<br><small>Find 5 items, then escape through the main entrance (3F). Beware of the ghost!</small>', 6);
 }
+const doorPlace = i => soundPlace(DOORS[i].c[0], DOORS[i].y, DOORS[i].c[1]);
 const clockText = s => `${Math.floor(s/60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// First start: switch to night and let the browser build the shaders for the new lights in the background (without this the page freezes).
+let ghostReady = false;
+async function beginGhost(){
+  if (ghostReady) return startGhost();
+  if (night) return;                                                   // already loading
+  const b = document.getElementById('goGhost'); if (b) b.textContent = '準備中… Loading';
+  renderer.setAnimationLoop(null); await new Promise(r => setTimeout(r, 60));   // let the label appear
+  try {
+    getNav(); setNight(); ghostObjs = [makeGhost()]; ITEMS.forEach((it, i) => { itemObjs[i] ??= makeItem(it.id); });
+    if (!Q.has('gpu')){ renderer.setRenderTarget(composer?.renderTarget1 ?? null); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); }
+  } catch (e){ console.warn('shaders will be built on the way', e); renderer.setRenderTarget(null); }
+  ghostReady = true; startGhost(); clock.getDelta(); lastReal = performance.now(); renderer.setAnimationLoop(loop);
+}
 function endGhost(won){
   const n = ghostGame.items.filter(i => i.found).length, time = clockText(ghostGame.time);
   overEl.querySelector('h1').textContent = won ? '逃出來了！You escaped!' : '遊戲結束 Game over';
   overEl.querySelector('p').innerHTML = won ? `五樣東西都帶出來了，用時 ${time}，剩 ${ghostGame.lives} 條命。<br>All 5 items in ${time}, with ${ghostGame.lives} ${ghostGame.lives === 1 ? 'life' : 'lives'} left.`
     : `三條命都沒了。找到 ${n} / 5 樣，撐了 ${time}。<br>The ghost caught you three times. You found ${n} of 5 items and lasted ${time}.`;
+  snd.sound(won ? 'won' : 'over'); snd.ambience(false);
   running = false; for (const k in keys) keys[k] = false; doorBtn.style.display = 'none'; doorNear = null;
   document.exitPointerLock?.(); toastEl.style.opacity = 0; overEl.style.display = 'grid'; document.getElementById('again').focus();
 }
@@ -2969,6 +3096,10 @@ function updateGhost(dt){
   if (toastT > 0 && (toastT -= dt) <= 0) toastEl.style.opacity = 0;
   if (!ghostGame){ if (!running && !ghostNav) workNav(NAV_SLICE_MS); return; }
   if (running) for (const e of ghostGame.update(dt, ghostPlayer())){
+    if (e.type === 'door' || e.type === 'doorshut') snd.sound('door', doorPlace(e.door), e.type === 'doorshut');
+    if (e.type === 'item') snd.sound('item');
+    if (e.type === 'caught') snd.sound('caught');
+    if (e.type === 'spotted'){ const g = ghostGame.ghosts[e.ghost].pos; snd.sound('scream', soundPlace(g.x, g.y, g.z)); }
     if (e.type === 'spotted') toast('<b>！</b> 鬼看到你了！快跑！<br><small>It sees you! Run!</small>', 1.5);
     else if (e.type === 'lost') toast('鬼跟丟了，正在找你<br><small>It lost you and is searching</small>', 2);
     else if (e.type === 'caught' && e.lives > 0){ drawLives(); toast(`被抓到了！剩 ${e.lives} 條命，快逃！<br><small>Caught! ${e.lives} ${e.lives === 1 ? 'life' : 'lives'} left. Get away!</small>`, 3.5); }
@@ -2980,13 +3111,14 @@ function updateGhost(dt){
   }
   drawClock();
   hurtEl.style.opacity = ghostGame.immune > 0 ? 0.25 + 0.75*Math.max(0, (ghostGame.immune - GAME.IMMUNE_AFTER_FREEZE_S)/GAME.FREEZE_S) : 0;
+  const t = performance.now()/1000, near = Math.min(...ghostGame.ghosts.map(g => Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) + Math.max(0, Math.abs(g.pos.y - player.pos.y) - 1)*3));
   ghostGame.ghosts.forEach((g, i) => {
-    const o = ghostObjs[i], u = o.userData, angry = g.state === 'scream' || g.state === 'chase' || g.state === 'turnstop', k = 1 - Math.exp(-dt*16);
-    o.position.set(g.pos.x, o.userData.y === undefined ? g.pos.y : u.y + (g.pos.y - u.y)*k, g.pos.z); u.y = o.position.y;
+    const o = ghostObjs[i], u = o.userData, k = 1 - Math.exp(-dt*16);
+    o.position.set(g.pos.x, u.y === undefined ? g.pos.y : u.y + (g.pos.y - u.y)*k, g.pos.z); u.y = o.position.y;
     let d = g.heading - o.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); o.rotation.y += d*k;
-    o.rotation.x = g.state === 'chase' ? 0.18 : 0; if (g.state === 'scream') o.position.x += Math.sin(performance.now()*0.09)*0.03;
-    u.mouth.scale.set(1, g.state === 'scream' ? 2.4 : 1, 1); u.eye.color.setHex(g.state === 'frozen' ? GHOST_EYE.frozen : angry ? GHOST_EYE.angry : GHOST_EYE.calm);
+    animateGhost(o, g, dt, t);
   });
+  updateNight(dt, t, near); if (running) ghostRhythm(dt, near, ghostGame.ghosts.some(g => g.state === 'chase' || g.state === 'scream'));
   animateItems(performance.now()/1000);
   if (GHOST_DEBUG) drawGhostDebug();
 }
@@ -3194,11 +3326,11 @@ document.getElementById('go').addEventListener('click', () => {
 
 document.getElementById('goGhost').addEventListener('click', () => {
   if (MOBILE) document.documentElement.requestFullscreen?.({navigationUI:'hide'})?.catch?.(() => {});
-  startGhost(); lockMouse(); canvas.focus();
+  snd.start(); lockMouse(); beginGhost(); canvas.focus();
 });
 document.getElementById('again').addEventListener('click', () => { startGhost(); lockMouse(); canvas.focus(); });
 document.getElementById('quit').addEventListener('click', () => location.reload());
-if (Q.has('ghost')) startGhost();                                      // ?ghost: straight into ghost mode
+const ghostUp = Q.has('ghost') ? beginGhost() : null;                                      // ?ghost: straight into ghost mode
 
 // ---------- debug: ?shot=x,y,z,yaw,pitch,dist[,turn]  (place player + camera for screenshots; turn rotates the character) ----------
 if (Q.has('shot')){
@@ -3383,11 +3515,12 @@ function benchFrame(ms){
   const el = document.getElementById('testout'); el.textContent = out; el.style.display = 'block'; console.log(out);
   bench = null;
 }
-if (Q.has('bench')){
+if (Q.has('bench')) (async () => {                                     // with ?ghost: the night scene with both ghosts
+  if (ghostUp){ await ghostUp; ghostGame.timeLeft = 0.01; }
   const [x, y, z, yw, pt, ds] = Q.get('bench').split(',').map(Number);
   start(); player.pos.set(x, y, z); yaw = yw; pitch = pt; dist = ds; player.heading = yaw + Math.PI;
   bench = {t:0, ms:[], yaw0:yw, calls:0, tris:0, tex:0};
-}
+})();
 </script>
 </body>
 </html>

@@ -2,6 +2,7 @@
 let ac = null, out = null, noiseBuf = null, muted = false;
 const VOLUME = 0.8;
 export function start(){
+  if (globalThis.navigator?.userActivation && !navigator.userActivation.hasBeenActive) return;   // the browser would refuse; try again on the first click or key
   if (!ac){
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext; if (!AC) return;
     ac = new AC(); out = ac.createGain(); out.gain.value = muted ? 0 : VOLUME;
@@ -31,3 +32,35 @@ export const play = {
     for (let k = 0; k < 4; k++){ const s = t + 0.1 + k*0.62; tone('sawtooth', 330, 780, s, 0.55, env(s, 0.35, 0.04, 0.6)); tone('square', 333, 787, s, 0.55, env(s, 0.16, 0.04, 0.6)); } },
 };
 export function sound(name, ...a){ if (ready() && play[name]) play[name](...a); }
+
+// ---------- step 5: the ghost, the player, the building ----------
+Object.assign(play, {
+  // a hoarse shriek: detuned saws through moving vowel-like filters plus breath noise, falling at the end
+  scream(place){ const t = ac.currentTime, d = 1.25, g = env(t, 0.75, 0.05, d, place);
+    for (const [f, q, v] of [[950, 6, 1], [1750, 8, .7], [3100, 9, .45]]){ const b = ac.createBiquadFilter(), k = ac.createGain(); b.type = 'bandpass'; b.Q.value = q; b.frequency.setValueAtTime(f*0.7, t); b.frequency.linearRampToValueAtTime(f*1.25, t + 0.25); b.frequency.linearRampToValueAtTime(f*0.6, t + d); k.gain.value = v*2.4; b.connect(k).connect(g);
+      for (const m of [1, 1.017, 1.52]){ const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(380*m, t); o.frequency.exponentialRampToValueAtTime(860*m, t + 0.22); o.frequency.exponentialRampToValueAtTime(300*m, t + d);
+        const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 27 + m*9; lg.gain.value = 70; l.connect(lg).connect(o.frequency); for (const x of [o, l]){ x.start(t); x.stop(t + d + 0.05); } o.connect(b); } }
+    hiss(t, d, 'bandpass', 2600, 1.2, env(t, 0.5, 0.04, d*0.9, place)); },
+  // boots: heavy when it runs; now and then the keys on its belt jingle
+  step(place, run){ const t = ac.currentTime; tone('sine', run ? 105 : 80, 38, t, 0.16, env(t, run ? 0.75 : 0.5, 0.004, 0.19, place)); hiss(t, 0.07, 'lowpass', run ? 900 : 520, 0.7, env(t, 0.3, 0.003, 0.08, place)); },
+  keys(place){ const t = ac.currentTime; for (let k = 0; k < 5; k++){ const s = t + k*0.035 + Math.random()*0.03; tone('triangle', 3200 + Math.random()*2600, 3000 + Math.random()*1500, s, 0.09, env(s, 0.07, 0.002, 0.11, place)); } },
+  walk(run){ const t = ac.currentTime; hiss(t, 0.06, 'lowpass', run ? 750 : 480, 0.8, env(t, run ? 0.16 : 0.07, 0.004, 0.08)); },
+  beat(v){ const t = ac.currentTime; for (const [dt, k] of [[0, 1], [0.17, 0.7]]) tone('sine', 68, 40, t + dt, 0.13, env(t + dt, v*k, 0.012, 0.17)); },
+  door(place, shut){ const t = ac.currentTime; const g = env(t, 0.1, 0.05, 0.42, place), o = tone('sawtooth', 190, shut ? 120 : 270, t, 0.4, (() => { const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = 850; b.Q.value = 7; b.connect(g); return b; })()); o.detune.value = Math.random()*300; if (shut) tone('sine', 120, 45, t + 0.4, 0.12, env(t + 0.4, 0.45, 0.004, 0.16, place)); },
+  caught(){ const t = ac.currentTime; tone('sine', 150, 28, t, 0.9, env(t, 1, 0.004, 1)); hiss(t, 0.5, 'lowpass', 500, 1, env(t, 0.6, 0.005, 0.5)); tone('sawtooth', 233, 110, t, 0.8, env(t, 0.18, 0.01, 0.8)); tone('sawtooth', 247, 104, t, 0.8, env(t, 0.18, 0.01, 0.8)); },
+  item(){ const t = ac.currentTime; [659, 880, 1319].forEach((f, i) => tone('triangle', f, f, t + i*0.09, 0.3, env(t + i*0.09, 0.2, 0.006, 0.35))); },
+  click(){ const t = ac.currentTime; hiss(t, 0.02, 'highpass', 2500, 1, env(t, 0.25, 0.001, 0.025)); },
+  buzz(place){ const t = ac.currentTime, g = env(t, 0.05, 0.01, 0.16, place); tone('square', 120, 120, t, 0.14, g); hiss(t, 0.1, 'highpass', 4000, 1, env(t, 0.05, 0.002, 0.1, place)); },
+  won(){ const t = ac.currentTime; [392, 523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, t + i*0.13, 0.6, env(t + i*0.13, 0.22, 0.01, 0.7))); },
+  over(){ const t = ac.currentTime; [196, 185, 147].forEach((f, i) => tone('sawtooth', f, f*0.97, t + i*0.4, 0.8, (() => { const b = ac.createBiquadFilter(); b.frequency.value = 600; b.connect(env(t + i*0.4, 0.3, 0.03, 0.9)); return b; })())); },
+});
+// low wind in an empty building, for as long as a game runs
+let wind = null;
+export function ambience(on){
+  if (!ac) return;
+  if (on && !wind){
+    const g = ac.createGain(), s = ac.createBufferSource(), f = ac.createBiquadFilter(), l = ac.createOscillator(), lg = ac.createGain(), o = ac.createOscillator(), og = ac.createGain();
+    s.buffer = noiseBuf; s.loop = true; f.type = 'bandpass'; f.frequency.value = 260; f.Q.value = 1.6; l.frequency.value = 0.07; lg.gain.value = 130; l.connect(lg).connect(f.frequency); og.gain.value = 0.25; o.frequency.value = 49;
+    g.gain.value = 0; g.gain.setTargetAtTime(0.11, ac.currentTime, 1.5); s.connect(f).connect(g); o.connect(og).connect(g); g.connect(out); for (const n of [s, l, o]) n.start(); wind = {g, n:[s, l, o]};
+  } else if (!on && wind){ const w = wind; wind = null; w.g.gain.setTargetAtTime(0, ac.currentTime, 0.4); for (const n of w.n) n.stop(ac.currentTime + 2.5); }
+}

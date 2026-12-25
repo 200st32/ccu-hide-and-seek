@@ -86,7 +86,7 @@ export function findPath(world, nav, a, b, climb = false){
 
 // ---------- game ----------
 // player passed to update(): {x, y, z, light} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
-//   spotted, turnstop, lost, patrol, door, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, second (second ghost)
+//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, second (second ghost)
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
 export function createGame({world, nav, player, items = [], rng = Math.random}){
   const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:GAME.COUNTDOWN_S, immune:0, ghosts:[], bush:null, events:[], side:null,
@@ -141,7 +141,7 @@ export function createGame({world, nav, player, items = [], rng = Math.random}){
   // close the doors it opened once it is through (a chasing ghost leaves them open)
   function tidyDoors(g){
     if (!g.doors.length || g.state === 'chase' || g.state === 'turnstop') return;
-    g.doors = g.doors.filter(id => { const d = world.doorDistance(id, g.pos); if (d < GAME.DOOR_CLOSE[0]) return true; if (d < GAME.DOOR_CLOSE[1]) world.closeDoor(id); return false; });
+    g.doors = g.doors.filter(id => { const d = world.doorDistance(id, g.pos); if (d < GAME.DOOR_CLOSE[0]) return true; if (d < GAME.DOOR_CLOSE[1]){ world.closeDoor(id); emit('doorshut', g, {door:id}); } return false; });
   }
   function turnStop(g, a){ g.state = 'turnstop'; g.timer = GAME.TURN_STOP_S; g.turnTo = a; g.turns = []; emit('turnstop', g); }
 

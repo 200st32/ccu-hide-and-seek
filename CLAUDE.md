@@ -126,7 +126,7 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Approximations to revisit with Kai: room sizes (from the drawing's scale), 2F under the entrance hall (solid now), 演藝廳 wings (narrower than the real 8 m),
   4F extent (north + west only), real club names. No door leaves yet (openings only).
 
-## Ghost mode (single player, in progress) — rules + build steps in `docs/GAMEPLAY.md`
+## Ghost mode (single player, steps 1–5 done) — rules + build steps in `docs/GAMEPLAY.md`
 - `web/ghost-game.js`: rules + ghost AI, no Three.js/DOM (will move to the server). All numbers in its `GAME` block. It asks a `world` object
   (`inArea, sees, bushAt, move, walkable, doorAhead …`) about the building; `sac.html` builds that (`ghostWorld`) on top of the player's colliders.
 - `web/ghost-tests.js`: rule tests on an empty field; run by `?test` (also works in Node). `runGhostTests` in `sac.html` tests the real building.
@@ -134,6 +134,10 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Waypoints (`layNav`): seeds = points of the `?test` routes (`testRoutes()`) + both sides of every doorway (`OPENINGS`, filled by `wallLine`), then a 3.5 m
   grid spreads over everything walkable (~4,300 nodes, ~1 s; laid in slices behind the start screen). Nothing to maintain by hand when rooms change.
 - Item spots: `ITEMS` (`roomSpot(name, u, v, h)` = a room's local frame from `ROOMS`).
+- `web/ghost-sound.js`: every sound made with Web Audio (no files). `soundPlace(x, y, z)` gives pan / volume / muffling.
+- Night (`NIGHT` constants, `setNight`, `updateNight`): only in ghost mode, explore stays daytime. One shadowless SpotLight (flashlight) + 3 PointLights that move to the
+  nearest still-working ceiling lamps (`LAMPS`). New lights = new shaders: `beginGhost` compiles them behind a "Loading" label. Unlit materials must be added to `NIGHT_DIM`.
+- Night scene with two ghosts, RTX 4060 Ti (`?ghost&bench=…`): 200 fps with vsync (200 Hz); uncapped ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
 - `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `chase` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that
