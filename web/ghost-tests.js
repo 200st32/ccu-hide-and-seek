@@ -5,7 +5,7 @@ import { GAME, createGame, buildNav } from './ghost-game.js';
 export function fieldWorld(walls = [], bushes = []){
   const hit = (x, z, r) => walls.some(w => x > w[0] - r && x < w[2] + r && z > w[1] - r && z < w[3] + r);
   const line = (a, b, r) => { const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z)/0.1)); for (let i = 0; i <= n; i++) if (hit(a.x + (b.x - a.x)*i/n, a.z + (b.z - a.z)*i/n, r)) return false; return true; };
-  return {inArea:(x, y, z) => Math.abs(x) < 40 && Math.abs(z) < 40, sees:(a, b) => line(a, b, 0), walkable:(a, b) => line(a, b, 0.3),
+  return {exitSide:(x, y, z) => x > 30 && x < 33 ? 'in' : x >= 33 && x < 36 ? 'out' : null, inArea:(x, y, z) => Math.abs(x) < 40 && Math.abs(z) < 40, sees:(a, b) => line(a, b, 0), walkable:(a, b) => line(a, b, 0.3),
     bushAt:(x, y, z) => { const i = bushes.findIndex(b => Math.hypot(x - b[0], z - b[1]) < b[2]); return i < 0 ? null : i; },
     move:(p, dx, dz) => { if (!hit(p.x + dx, p.z, 0.3)) p.x += dx; if (!hit(p.x, p.z + dz, 0.3)) p.z += dz; }};
 }
@@ -47,5 +47,15 @@ export function runRuleTests(){
     s.run(5); const pt = s.has('patrol'); check('lost: runs to the last seen place, searches 8 s, patrols', !!l && !!pt && Math.abs(pt.t - l.t - 8) < 0.05, `${(pt?.t - l?.t).toFixed(2)} s`); }
   { const s = setup({at:[0, 0, 12], walls:[[-4, 5, 4, 6]]}); s.g.state = 'chase'; s.g.lastSeen = {x:0, y:0, z:12}; s.run(6); check('finds the way round a wall to the player', s.game.lives < GAME.LIVES); }
   { const s = setup({at:[0, 0, 0.9], walls:[[-4, 0.35, 4, 0.6]], heading:Math.PI}); s.g.state = 'frozen'; s.g.timer = 0.1; s.run(0.3); check('no catch through a wall', s.game.lives === GAME.LIVES); }
+  { const items = [1, 2, 3, 4, 5].map(i => ({id:'i' + i, spots:[{x:-20 + i*5, y:0.8, z:20}, {x:-20 + i*5, y:0.8, z:-20}]})), world = fieldWorld([[-6, 18.8, -4, 19]]);
+    const play = seed => { let s = seed; return createGame({world, nav:buildNav(world, [{x:0, y:0, z:0}], 1), player:{x:0, y:0, z:0, light:true}, items, rng:() => (s = s*16807 % 2147483647)/2147483647}); };
+    const both = new Set(); for (let s = 1; s < 60; s++) play(s*7919).items.forEach((it, i) => both.add(i + ':' + Math.sign(it.spot.z)));
+    check('each item uses 1 of its 2 spots, both come up', both.size === 10);
+    const game = play(5), log = [], walk = (x, z) => { const a = {...at}; for (let i = 1; i <= 60; i++){ at = {x:a.x + (x - a.x)*i/60, y:0, z:a.z + (z - a.z)*i/60, light:true}; log.push(...game.update(1/10, at)); } }; let at = {x:0, y:0, z:0};
+    walk(32, 0); walk(35, 0); check('leaving without all 5 items does not win', game.status === 'playing' && log.some(e => e.type === 'notyet' && e.missing === 5)); walk(35, 8); walk(20, 8);
+    for (const it of game.items){ walk(it.spot.x, 0); const n = game.items.filter(i => i.found).length; walk(it.spot.x, it.spot.z - Math.sign(it.spot.z)*1.7); if (game.items.filter(i => i.found).length !== n) log.push({type:'early'}); walk(it.spot.x, it.spot.z + (Math.abs(it.spot.x + 5) < 0.1 && it.spot.z > 0 ? 1 : -Math.sign(it.spot.z)*1.3)); walk(it.spot.x, 0); }
+    check('items are picked up within 1.6 m, once each', log.filter(e => e.type === 'item').length === 5 && log.filter(e => e.type === 'allfound').length === 1 && !log.some(e => e.type === 'early'));
+    walk(38, 0) ; const fast = game.status; check('all 5 items + out through the exit = win', fast === 'won' && log.at(-1).type === 'won'); }
+  { const s = setup({at:[0, 0, 5]}); s.game.items = [{id:'a', spot:{x:0, y:0.8, z:5}, found:false}]; s.run(3); check('caught: collected items are kept', s.game.lives < GAME.LIVES && s.game.items[0].found); }
   return out;
 }

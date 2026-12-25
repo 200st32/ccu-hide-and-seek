@@ -55,5 +55,7 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **While immune** the player can still be seen and chased, just not caught.
 - In a chase the ghost can climb anything the player can jump onto (planters, counters), so there is no safe spot on top of things.
 - **Doors:** the ghost opens a closed door on its way and closes it behind it, except in a chase. An open door it left behind is a clue.
-- The game starts just inside the main doors (3F), all doors closed. The ghost starts at least 45 m away.
+- **Items** are picked up by walking up to them (1.6 m, not through walls). The checklist names both possible places (hidden on phones to save space).
+- **Escaping** means walking out through the main doors from inside. Going out another way, or without everything, doesn't count.
+- The game starts in the entrance hall (3F), all doors closed. The ghost starts at least 45 m away.
 - **Stairs:** the half-turns of the two switchback stairs are turns over 60°, so the ghost stops there in a chase.

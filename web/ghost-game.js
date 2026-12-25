@@ -5,11 +5,13 @@
 //   bushAt(x, y, z)            id of the bush covering this spot, or null
 //   move(p, dx, dz, climb)     move body p with collision, following the floor (climb: may also get onto counters, planters …)
 //   walkable(a, b, climb)      can a body walk straight from a to b? (closed doors don't count: the ghost opens them)
+//   exitSide(x, y, z)          'in' just inside the exit doorway, 'out' just outside it, else null
 //   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
 
 export const GAME = {
   LIVES: 3,
+  PICK_DIST: 1.6, PICK_DY: 1.8,                // items are picked up by walking up to them (and seeing them)
   // ghost movement
   PATROL_SPEED: 3, CHASE_SPEED: 8.25,          // m/s (player: jog 4.5, sprint 7.5)
   TURN_STOP_DEG: 60, TURN_STOP_S: 1,           // in a chase, a sharper turn than this stops it for this long
@@ -24,7 +26,7 @@ export const GAME = {
   // catching
   CATCH_DIST: 1.2, CATCH_DY: 1.6, FREEZE_S: 5, IMMUNE_AFTER_FREEZE_S: 2,
   // path following
-  REPATH_S: 0.2, REPLAN_DIST: 1.5, ARRIVE: 0.5, STUCK_S: 0.8, CLIMB_DIST: 4, LINK_TRIES: 8, LOOKAHEAD: 14, FLOOR_WEIGHT: 4,   // 1 m up or down counts as 4 m
+  REPATH_S: 0.2, REPLAN_DIST: 1.5, ARRIVE: 0.5, STUCK_S: 0.4, HOP_S: 1, CLIMB_DIST: 4, LINK_TRIES: 8, LOOKAHEAD: 14, FLOOR_WEIGHT: 4,   // 1 m up or down counts as 4 m
   PATROL_RADIUS: 45, PATROL_MIN: 8,            // next patrol point is this far away
   DOOR_REACH: 1.2, DOOR_CLOSE: [2.4, 6],       // opens doors this close; closes them again once it is this far past (not in a chase)
   MAX_STEP_S: 1/60,                            // long frames are cut into steps of at most this
@@ -83,14 +85,16 @@ export function findPath(world, nav, a, b, climb = false){
 
 // ---------- game ----------
 // player passed to update(): {x, y, z, light} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
-//   spotted, turnstop, lost, search, patrol, caught, unfreeze, vulnerable, over
-export function createGame({world, nav, player, rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, immune:0, ghosts:[], bush:null, events:[]};
+//   spotted, turnstop, lost, patrol, door, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won
+// items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
+export function createGame({world, nav, player, items = [], rng = Math.random}){
+  const game = {status:'playing', lives:GAME.LIVES, time:0, immune:0, ghosts:[], bush:null, events:[], side:null,
+    items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
 
   game.addGhost = pos => {
-    const g = {pos:copy(pos), heading:rng()*Math.PI*2, state:'patrol', timer:0, speed:0, path:[], doors:[], repath:0, visible:false, sawBush:false,
+    const g = {pos:copy(pos), heading:rng()*Math.PI*2, state:'patrol', timer:0, speed:0, path:[], doors:[], hop:0, repath:0, visible:false, sawBush:false,
       lastSeen:null, lastDir:null, turnTo:0, turns:[], recent:[], still:0, look:0};
     game.ghosts.push(g); return g;
   };
@@ -117,10 +121,11 @@ export function createGame({world, nav, player, rng = Math.random}){
     const a = dirTo(g.pos, g.path[0]), door = world.doorAhead?.(g.pos, a, GAME.DOOR_REACH) ?? null;
     if (door !== null){ world.openDoor(door); g.doors.push(door); emit('door', g, {door}); }
     const s = Math.min(speed*dt, flat(g.pos, g.path[0])), x = g.pos.x, z = g.pos.z;
-    world.move(g.pos, Math.sin(a)*s, Math.cos(a)*s, climb);
-    if (Math.hypot(g.pos.x - x, g.pos.z - z) < s*0.2) g.still += dt; else g.still = 0;
+    world.move(g.pos, Math.sin(a)*s, Math.cos(a)*s, climb || g.hop > 0); g.hop -= dt;
+    const left = flat(g.pos, g.path[0]);                                // stuck = not getting closer to the next point
+    if (g.next !== g.path[0] || left < g.left - 0.05){ g.next = g.path[0]; g.left = left; g.still = 0; } else g.still += dt;
     g.speed = speed;
-    if (g.still > GAME.STUCK_S){ g.still = 0; g.path = []; return true; }
+    if (g.still > GAME.STUCK_S){ g.still = 0; if (g.hop <= 0){ g.hop = GAME.HOP_S; return false; } g.path = []; return true; }   // caught on furniture: hop over it; still stuck: give up
     return false;
   }
   // stroll to a random waypoint: indoors, not too near, not where it has just been; when searching, within `radius` of `centre`
@@ -193,10 +198,21 @@ export function createGame({world, nav, player, rng = Math.random}){
     },
   };
 
+  // items and the exit. Winning = walking out through the exit doorway (from inside to outside) with everything.
+  function goals(pl){
+    for (const it of game.items) if (!it.found && flat(pl, it.spot) <= GAME.PICK_DIST && Math.abs(pl.y - it.spot.y) <= GAME.PICK_DY
+      && world.sees({x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}, {x:it.spot.x, y:it.spot.y + 0.25, z:it.spot.z})){
+      it.found = true; emit('item', null, {id:it.id});
+      if (game.items.every(i => i.found)) emit('allfound');
+    }
+    const side = world.exitSide?.(pl.x, pl.y, pl.z) ?? null, left = game.side === 'in' && side === 'out'; game.side = side;
+    if (left && game.items.length){ if (game.items.every(i => i.found)){ game.status = 'won'; emit('won'); } else emit('notyet', null, {missing:game.items.filter(i => !i.found).length}); }
+  }
   function tick(dt, pl){
     game.time += dt;
     vel = {x:(pl.x - prev.x)/dt, z:(pl.z - prev.z)/dt}; prev = copy(pl);
     if (game.immune > 0 && (game.immune -= dt) <= 0){ game.immune = 0; emit('vulnerable'); }
+    goals(pl); if (game.status !== 'playing') return;
     const bush = world.bushAt(pl.x, pl.y, pl.z);
     if (bush !== game.bush){ game.bush = bush; for (const g of game.ghosts) g.sawBush = bush !== null && g.visible; }   // seen going in: this bush won't help
     for (const g of game.ghosts){
