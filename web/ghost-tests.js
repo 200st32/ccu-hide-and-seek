@@ -66,5 +66,17 @@ export function runRuleTests(){
     check('items are picked up within 1.6 m, once each', log.filter(e => e.type === 'item').length === 5 && log.filter(e => e.type === 'allfound').length === 1 && !log.some(e => e.type === 'early'));
     walk(38, 0) ; const fast = game.status; check('all 5 items + out through the exit = win', fast === 'won' && log.at(-1).type === 'won'); }
   { const s = setup({at:[0, 0, 5]}); s.game.items = [{id:'a', spot:{x:0, y:0.8, z:5}, found:false}]; s.run(3); check('caught: collected items are kept', s.game.lives < GAME.LIVES && s.game.items[0].found); }
+  { const world = fieldWorld([[-1, -40, 1, 40]]), nodes = []; for (const y of [0, 4, 8, 12]) for (let x = -35; x <= 35; x += 5) for (let z = -35; z <= 35; z += 5) if (Math.abs(x) > 2) nodes.push({x, y, z, floor:y/4});
+    let s = 11; const pl = {x:-30, y:0, z:0, light:true}, game = createGame({world, nav:{nodes, links:nodes.map(() => [])}, player:pl, rng:() => (s = s*16807 % 2147483647)/2147483647}), log = []; let T = 0;
+    const run = n => { for (let t = 0; t < n - 1e-9; t += DT){ T += DT; for (const e of game.update(DT, pl)) log.push({...e, t:T}); } }, at = n => log.find(e => e.type === n)?.t, floors = () => new Set(game.batteries.map(b => b.floor)).size;
+    check('3 batteries at the start, on different floors', game.batteries.length === 3 && floors() === 3);
+    const first = game.batteries[0], go = b => Object.assign(pl, {x:b.x, y:b.y, z:b.z}), home = {...pl};
+    pl.light = false; go(first); run(0.1); check('a full flashlight leaves the battery there', game.batteries.length === 3 && game.battery === 120); go(home); run(5); const same = game.battery;
+    pl.light = true; run(30); check('the battery drains only while the light is on', same === 120 && Math.abs(game.battery - 90) < 0.1, `${game.battery.toFixed(1)} s left after 30 s of light`);
+    go(first); run(DT*2); check('a battery adds 60 s, up to full', game.batteries.length === 2 && game.battery > 119.9 && game.battery <= 120); go(home);
+    pl.light = false; run(29.5); const before = game.batteries.length; run(1); check('a new battery comes 30 s later, on a free floor', before === 2 && game.batteries.length === 3 && floors() === 3);
+    const t0 = T; pl.light = true; log.length = 0; run(122); check('low at 24 s left, empty after 120 s of light', Math.abs(at('batterylow') - t0 - 96) < 0.2 && Math.abs(at('batteryempty') - t0 - 120) < 0.2 && game.battery === 0, `${(at('batterylow') - t0).toFixed(1)} s, ${(at('batteryempty') - t0).toFixed(1)} s`);
+    let bad = 0, n = 0; for (let k = 0; k < 60; k++){ const b = game.batteries[k % 3]; if (!b) { bad++; break; } go(b); game.battery = 10; pl.light = false; run(DT*2); Object.assign(pl, {x:(k*7 % 60) - 30.5, y:(k % 4)*4, z:(k*13 % 60) - 30}); const old = new Set(game.batteries); game.respawn = [DT/2]; run(DT*2); for (const c of game.batteries) if (!old.has(c)){ n++; if (Math.hypot(c.x - pl.x, c.y - pl.y, c.z - pl.z) < 25 || world.sees({x:pl.x, z:pl.z}, c)) bad++; } if (game.batteries.length > 3 || floors() !== game.batteries.length) bad++; if (game.batteries.length < 3){ run(1); } }
+    check('new batteries: 25 m away, out of sight, never two on a floor', !bad && n > 30, `${n} placed, ${bad} bad`); }
   return out;
 }

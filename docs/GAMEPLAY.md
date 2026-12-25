@@ -93,6 +93,9 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **New ghosts** appear at a random indoor place at least 40 m from the player, on another floor. All ghosts share the player's immunity; only the one that caught freezes.
 - **Cover:** solid furniture (counters, shelves, sofas, beds, planters) blocks the ghost's sight, standing or kneeling. Glass, railings and tables with
   open legs don't. Kneeling also works in explore mode.
+- **Batteries:** "full" means 99.5% or more, so a flashlight that has just been switched on doesn't use one up. They lie on the floor inside the building, never in
+  doorways or on stairs. The 3 at the start follow the same distance and sight rules.
+- **Darkness:** items fade out beyond about 3 m with the light off and 13 m with it on, and no working lamp hangs near an item.
 - **Different areas:** a patrolling ghost picks its next place at least 30 m from where the other ghosts are and are going (one floor counts as 16 m). Their ways can still cross.
 - `?countdown=20` in the address makes new ghosts come every 20 s, for trying things out.
 - **Escaping** means walking out through the main doors from inside. Going out another way, or without everything, doesn't count.

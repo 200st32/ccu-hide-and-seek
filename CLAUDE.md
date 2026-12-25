@@ -140,6 +140,8 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - `?ghost&bench=…` spawns all 3 ghosts; `?countdown=20` shortens the countdown. Night scene, RTX 4060 Ti: 200 fps with vsync (200 Hz); uncapped (measured with two ghosts) ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
 - Colliders have `cam` (stops the camera) and `see` (stops the ghost's sight: solid furniture yes, glass / railings no); `solid()` sets `see` from the material.
 - Kneeling: `player.kneel` / `kneelT` (blend 0..1), numbers `KNEEL_*` in `GAME`; works in explore mode too.
+- Battery rules are in `ghost-game.js` (`BATTERY_*`, `power`, `placeBattery`); batteries lie on waypoints with a `floor` number (grid waypoints, not doorways / stairs).
+  `ITEM_SEEN` = how far items show with the light off / on; `NIGHT.itemDark` keeps working lamps away from items.
 - `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `spread`, `chase` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that

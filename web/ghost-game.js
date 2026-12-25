@@ -26,6 +26,10 @@ export const GAME = {
   // kneeling
   KNEEL_SPEED: 2, KNEEL_SIGHT: 0.6, EYE_KNEEL: [0.8, 0.4],   // m/s; share of the sight range that is left; points it can see (0.9 would show over a 0.96 m counter)
   KNEEL_CAM: 0.6, KNEEL_LIGHT: 0.6, KNEEL_BLEND: 9,          // camera and flashlight come down this far (m); how fast (1/s)
+  // flashlight battery
+  BATTERY_S: 120, BATTERY_ADD_S: 60, BATTERY_LOW: 0.2, BATTERY_FULL: 0.995,   // seconds of light; one battery adds; dim below this share; counts as full from here
+  BATTERY_COUNT: 3, BATTERY_RESPAWN_S: 30, BATTERY_MIN_DIST: 25, BATTERY_PICK: 1.3,   // batteries lying around, each on its own floor; pick-up distance
+  BATTERY_GLINT: 8, BATTERY_DIM: 0.3,          // glint visible within this distance (m); brightness left when almost empty
   // reactions
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
   PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
@@ -91,11 +95,12 @@ export function findPath(world, nav, a, b, climb = false){
 
 // ---------- game ----------
 // player passed to update(): {x, y, z, light, kneel} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
-//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count)
+//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty
+// game.battery = seconds of light left, game.batteries = [{x, y, z, floor}]. They lie on waypoints that have a `floor` number.
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
 export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null,
+  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, battery:GAME.BATTERY_S, batteries:[], respawn:[],
     items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
@@ -211,6 +216,28 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     },
   };
 
+  // a new battery: on a floor that has none, far from the player and out of their sight. Every waypoint can be walked to.
+  function placeBattery(pl){
+    const eyes = [GAME.EYE_PLAYER[0], GAME.EYE_PLAYER[0] + 1].map(h => ({x:pl.x, y:pl.y + h, z:pl.z}));
+    const ok = nav.nodes.filter(n => n.floor != null && !game.batteries.some(b => b.floor === n.floor) && dist3(n, pl) >= GAME.BATTERY_MIN_DIST);
+    for (let k = 0; k < 40 && ok.length; k++){
+      const n = ok[Math.floor(rng()*ok.length)];
+      if (!eyes.some(e => world.sees(e, {x:n.x, y:n.y + 0.2, z:n.z}))){ game.batteries.push({x:n.x, y:n.y, z:n.z, floor:n.floor}); return true; }
+    }
+    return false;
+  }
+  function power(dt, pl){
+    if (pl.light && game.battery > 0){
+      const low = GAME.BATTERY_LOW*GAME.BATTERY_S, was = game.battery; game.battery = Math.max(0, was - dt);
+      if (was > low && game.battery <= low) emit('batterylow');
+      if (game.battery <= 0) emit('batteryempty');
+    }
+    if (game.battery < GAME.BATTERY_FULL*GAME.BATTERY_S){                  // a full flashlight leaves batteries where they are
+      const i = game.batteries.findIndex(b => flat(b, pl) <= GAME.BATTERY_PICK && Math.abs(b.y - pl.y) < GAME.PICK_DY && world.sees({x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}, {x:b.x, y:b.y + 0.3, z:b.z}));
+      if (i >= 0){ game.batteries.splice(i, 1); game.battery = Math.min(GAME.BATTERY_S, game.battery + GAME.BATTERY_ADD_S); game.respawn.push(GAME.BATTERY_RESPAWN_S); emit('battery', null, {left:game.battery}); }
+    }
+    game.respawn = game.respawn.map(t => t - dt).filter(t => t > 0 || !placeBattery(pl));   // no good place right now: try again next time
+  }
   // items and the exit. Winning = walking out through the exit doorway (from inside to outside) with everything.
   function goals(pl){
     for (const it of game.items) if (!it.found && flat(pl, it.spot) <= GAME.PICK_DIST && Math.abs(pl.y - it.spot.y) <= GAME.PICK_DY
@@ -227,7 +254,9 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     if (ok.length) return apart(ok, null);
     return (far.length ? far : nav.nodes).reduce((a, b) => flat(b, pl) > flat(a, pl) ? b : a);
   }
+  if (nav.nodes.some(n => n.floor != null)) for (let i = 0; i < GAME.BATTERY_COUNT; i++) if (!placeBattery(player)) game.respawn.push(1);
   function tick(dt, pl){
+    power(dt, pl); pl.light = pl.light && game.battery > 0;
     game.time += dt;
     if (game.timeLeft > 0 && (game.timeLeft -= dt) <= 0){
       if (game.ghosts.length < GAME.MAX_GHOSTS) emit('newghost', game.addGhost(spawnSpot(pl)), {count:game.ghosts.length});

@@ -69,6 +69,13 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 @media(max-width:600px),(max-height:500px){#mini{width:160px;height:100px}#help{display:none}#title b{font-size:18px}#title span{display:none}#where{top:auto;bottom:calc(40px + env(safe-area-inset-bottom));font-size:13px;padding:4px 12px}#info{display:none}}
 @media(max-height:500px){#mini{width:136px;height:85px}#start div{padding:18px 22px}#start h1{font-size:22px}#start p{margin-bottom:10px}}
 #lives{top:54px;left:50%;transform:translateX(-50%);display:none;font-size:26px;line-height:1;color:#ff4b4b;letter-spacing:4px}
+#batt{top:120px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:7px;font-size:12px;opacity:.75}
+#batt.on{opacity:1}
+#batt span{width:84px;height:12px;border:2px solid rgba(255,255,255,.85);border-radius:3px;padding:1px}
+#batt span i{display:block;height:100%;background:#8fe39a}
+#batt em{font-style:normal;font-weight:800;font-variant-numeric:tabular-nums;min-width:34px}
+#batt.low{color:#ff8a7a}
+#batt.low span i{background:#ff5a45}
 #lives,#clock{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
 #clock{top:84px;left:50%;transform:translateX(-50%);display:none;font-size:24px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
 #clock.soon{color:#ff6a5a;animation:beat 1s infinite}
@@ -108,7 +115,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 #over #quit{background:#eef1ec;color:#1d2a1f}
 #start #goGhost{background:#2b2f45;margin-top:10px}
 #gdbg{position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(200px + env(safe-area-inset-top));z-index:4;background:rgba(0,0,0,.7);color:#ffd7f8;font:12px/1.45 ui-monospace,Consolas,monospace;padding:6px 10px;border-radius:6px;white-space:pre;display:none;pointer-events:none;margin:0}
-@media(max-width:600px),(max-height:500px){#lives{top:calc(56px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:22px}#clock{top:calc(82px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:20px}@keyframes beat{50%{opacity:.5}}#toast{font-size:17px}}
+@media(max-width:600px),(max-height:500px){#lives{top:calc(56px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:22px}#batt{top:calc(112px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none}#batt b{display:none}#clock{top:calc(82px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:20px}@keyframes beat{50%{opacity:.5}}#toast{font-size:17px}}
 </style>
 <script>
 // Pick the three.js build before any module loads: ?gpu -> WebGPURenderer build (falls back to WebGL2 by itself).
@@ -143,6 +150,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 <div class="hud" id="hurt"></div>
 <div class="hud" id="lives" role="img"></div>
 <div class="hud" id="clock" role="timer"></div>
+<div class="hud" id="batt" aria-label="Flashlight battery 手電筒電量"><b>電池 Battery</b><span><i></i></span><em></em></div>
 <ul class="hud" id="items" aria-label="Items 物品"></ul>
 <div class="hud" id="toast" role="status"></div>
 <pre id="gdbg"></pre>
@@ -2892,7 +2900,9 @@ function* layNav(){
   const nodes = [], links = [], gridAt = new Map(), cells = new Map(), queue = [];
   const cellKey = (x, z) => Math.floor(x/NAV_LINK) + ',' + Math.floor(z/NAV_LINK);
   const link = (i, j) => { if (i === j || links[i].some(l => l[0] === j)) return; const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y, nodes[i].z - nodes[j].z); links[i].push([j, d]); links[j].push([i, d]); };
-  const add = (x, y, z, extra) => { const i = nodes.push({x, y, z, patrol:y < L[3] + 1 && PATROL_IN.some(p => insidePoly(x, z, p))}) - 1; links.push([]); queue.push(i);
+  const add = (x, y, z, extra) => { const i = nodes.push({x, y, z, patrol:y < L[3] + 1 && PATROL_IN.some(p => insidePoly(x, z, p)), floor:null}) - 1;
+    if (!extra && nodes[i].patrol){ const f = L.findIndex(h => Math.abs(h - y) < 0.05); if (f >= 0 && f < 4) nodes[i].floor = f; }            // batteries may lie here (not in doorways or on stairs)
+    links.push([]); queue.push(i);
     if (extra){ const k = cellKey(x, z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); } return i; };
   const free = (x, y, z) => { const q = {x, z}; pushOut(q, y, GHOST_STEP); return Math.hypot(q.x - x, q.z - z) < 0.05 && Math.abs(groundAt(x, z, y) - y) < 0.05 && !specialBlocked(x, z, y); };
   const both = (a, b) => { const y = traceWalk(a, b, GHOST_STEP, SNAP); if (y === null || Math.abs(y - b.y) > 0.3) return false; const w = traceWalk(b, a, GHOST_STEP, SNAP); return w !== null && Math.abs(w - a.y) < 0.3; };
@@ -2950,7 +2960,7 @@ const ITEMS = [
 
 // ---------- night: moonlight, a flashlight, and a few ceiling lamps that still flicker ----------
 const NIGHT = {sky:0x070b15, fog:[6, 130], env:0.05, moon:[0x8ea6e8, 0.5], hemi:[0x33446a, 0x141821, 0.8], ambient:[0x45557a, 0.22], exposure:1.05,
-  lampShare:0.2, lamp:[0xffdfae, 11, 9], lampLights:3,                  // share of lamps still working; colour, intensity (cd), reach (m); how many really cast light
+  lampShare:0.2, lamp:[0xffdfae, 11, 9], lampLights:3, itemDark:11,                  // share of lamps still working; colour, intensity (cd), reach (m); how many really cast light
   flash:[0xfff1d8, 130, 32, 0.56], flashDecay:1.5};                      // colour, intensity, reach, half angle
 const flash = {on:true, spot:new THREE.SpotLight(NIGHT.flash[0], 0, NIGHT.flash[2], NIGHT.flash[3], 0.55, NIGHT.flashDecay)};
 const hash = n => { const s = Math.sin(n*127.1)*43758.5453; return s - Math.floor(s); };
@@ -2964,7 +2974,8 @@ function setNight(){
   document.body.classList.add('night');
   { const p = []; for (let i = 0; i < 500; i++){ const a = hash(i)*TAU, h = 0.12 + hash(i + .5)*0.85, r = Math.sqrt(1 - h*h); p.push(380*r*Math.cos(a), 380*h, 380*r*Math.sin(a)); }          // stars
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xaab8d8, size:1.6, sizeAttenuation:false, fog:false}))); }
-  const on = LAMPS.filter((l, i) => hash(i + 3.3) < NIGHT.lampShare).map(([x, y, z, w, d], i) => ({x, y, z, w, d, bad:hash(i + 9.1) < 0.45, seed:hash(i)*100, v:1}));
+  const itemRoom = l => ITEMS.some(it => it.spots.some(s => Math.abs(l[1] - s.y - 1.8) < 2.6 && Math.hypot(l[0] - s.x, l[2] - s.z) < NIGHT.itemDark));   // rooms with items stay dark: bring a light
+  const on = LAMPS.filter((l, i) => hash(i + 3.3) < NIGHT.lampShare && !itemRoom(l)).map(([x, y, z, w, d], i) => ({x, y, z, w, d, bad:hash(i + 9.1) < 0.45, seed:hash(i)*100, v:1}));
   const glow = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.05, 1), new THREE.MeshBasicMaterial({color:0xffffff}), on.length), M = new THREE.Matrix4(); glow.frustumCulled = false;
   on.forEach((l, i) => { glow.setMatrixAt(i, M.makeScale(l.w + 0.02, 1, l.d + 0.02).setPosition(l.x, l.y - 0.02, l.z)); glow.setColorAt(i, new THREE.Color(1, 1, 1)); }); scene.add(glow);
   const pool = Array.from({length:NIGHT.lampLights}, () => { const p = new THREE.PointLight(NIGHT.lamp[0], 0, NIGHT.lamp[2], 1.6); scene.add(p); return {p, l:null, fade:0}; });
@@ -2991,11 +3002,12 @@ function updateNight(dt, t, near){
   // flashlight: from the chest along the view, a little flatter than the camera; it stutters when the ghost is close
   const s = flash.spot, pt = pitch*0.55 - 0.05, fx = -Math.sin(yaw), fz = -Math.cos(yaw), bad = near < 9 && hash(Math.floor(t*17)) < 0.22;
   s.position.set(p.x + fx*0.35, p.y + 1.55 - GAME.KNEEL_LIGHT*player.kneelT, p.z + fz*0.35); s.target.position.set(s.position.x + fx*8*Math.cos(pt), s.position.y - 8*Math.sin(pt), s.position.z + fz*8*Math.cos(pt));
-  s.intensity = flash.on ? NIGHT.flash[1]*(bad ? 0.3 : 1) : 0;
+  const left = ghostGame.battery/GAME.BATTERY_S/GAME.BATTERY_LOW, weak = left < 1 ? (GAME.BATTERY_DIM + (1 - GAME.BATTERY_DIM)*left)*(hash(Math.floor(t*13) + 7) < 0.16 + 0.2*(1 - left) ? 0.25 : 1) : 1;   // running low: dimmer, with drop-outs
+  s.intensity = flash.on ? NIGHT.flash[1]*(bad ? 0.3 : 1)*weak : 0;
 }
 const flashBtn = document.getElementById('flashBtn');
 function setFlash(on){ flash.on = on; flashBtn.classList.toggle('on', on); flashBtn.setAttribute('aria-pressed', on); }
-function toggleFlash(){ if (!ghostGame || !running) return; setFlash(!flash.on); snd.sound('click'); }
+function toggleFlash(){ if (!ghostGame || !running) return; setFlash(!flash.on && ghostGame.battery > 0); snd.sound('click'); }
 addEventListener('keydown', e => { if (e.repeat || !ghostGame) return; if (e.code === 'KeyF') toggleFlash(); else if (e.code === 'KeyM') toast(snd.toggleMute() ? '聲音關閉 Sound off' : '聲音開啟 Sound on', 1); });
 flashBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); toggleFlash(); }, {passive:false});
 flashBtn.addEventListener('click', toggleFlash);
@@ -3074,6 +3086,11 @@ function drawClock(){
   const s = Math.ceil(ghostGame.timeLeft), n = ghostGame.ghosts.length, txt = s > 0 ? clockText(s) : `鬼 Ghosts × ${n}`;
   if (clockEl.textContent !== txt){ clockEl.textContent = txt; clockEl.className = 'hud ' + (s <= 0 ? 'full' : s <= CLOCK_SOON ? 'soon' : ''); }
 }
+const battEl = document.getElementById('batt'); let battTxt = '';
+function drawBattery(){
+  const p = Math.ceil(100*ghostGame.battery/GAME.BATTERY_S), k = p + (flash.on ? 'on' : ''); if (k === battTxt) return; battTxt = k;
+  battEl.className = 'hud ' + (p <= 100*GAME.BATTERY_LOW ? 'low ' : '') + (flash.on ? 'on' : ''); battEl.children[1].firstElementChild.style.width = p + '%'; battEl.lastElementChild.textContent = p + '%';
+}
 function startGhost(){
   snd.start(); snd.ambience(true); toastT = 0; setNight(); setFlash(true); beatT = 1; myStep = 0;
   player.pos.set(...GHOST_START); setKneel(false); Object.assign(player, {kneelT:0, vy:0, onGround:true, speed:0, stamina:1, prep:0, land:0, stepVis:0, heading:SPAWN_YAW - Math.PI});
@@ -3084,7 +3101,7 @@ function startGhost(){
   showItems(); drawList();
   ghostGame.addGhost(ghostStart(player.pos));
   ghostObjs = ghostGame.ghosts.map(makeGhost);
-  overEl.style.display = 'none'; livesEl.style.display = clockEl.style.display = 'block'; drawLives(); drawClock();
+  overEl.style.display = 'none'; livesEl.style.display = clockEl.style.display = 'block'; battEl.style.display = 'flex'; battTxt = ''; drawLives(); drawClock();
   start(); toast('找到 5 樣東西，再從三樓正門逃出去。小心鬼！<br><small>Find 5 items, then escape through the main entrance (3F). Beware of the ghost!</small>', 6);
 }
 const doorPlace = i => soundPlace(DOORS[i].c[0], DOORS[i].y, DOORS[i].c[1]);
@@ -3116,7 +3133,10 @@ function updateGhost(dt){
   if (!ghostGame){ if (!running && !ghostNav) workNav(NAV_SLICE_MS); return; }
   if (running) for (const e of ghostGame.update(dt, ghostPlayer())){
     if (e.type === 'door' || e.type === 'doorshut') snd.sound('door', doorPlace(e.door), e.type === 'doorshut');
-    if (e.type === 'item') snd.sound('item');
+    if (e.type === 'item' || e.type === 'battery') snd.sound('item');
+    if (e.type === 'battery') toast(`撿到電池！電量 ${Math.round(100*e.left/GAME.BATTERY_S)}%<br><small>Battery found. ${Math.round(100*e.left/GAME.BATTERY_S)}% charged</small>`, 1.8);
+    if (e.type === 'batterylow') toast('手電筒快沒電了！<br><small>Flashlight battery low. Look for a glint nearby</small>', 2.5);
+    if (e.type === 'batteryempty'){ setFlash(false); snd.sound('click'); toast('手電筒沒電了！<br><small>Flashlight battery empty</small>', 2.5); }
     if (e.type === 'caught') snd.sound('caught');
     if (e.type === 'spotted'){ const g = ghostGame.ghosts[e.ghost].pos; snd.sound('scream', soundPlace(g.x, g.y, g.z)); }
     if (e.type === 'spotted') toast('<b>！</b> 鬼看到你了！快跑！<br><small>It sees you! Run!</small>', 1.5);
@@ -3128,7 +3148,7 @@ function updateGhost(dt){
     else if (e.type === 'notyet') toast(`還差 ${e.missing} 樣東西，不能走！<br><small>${e.missing} ${e.missing === 1 ? 'item' : 'items'} still missing. You can't leave yet.</small>`, 3);
     else if (e.type === 'over' || e.type === 'won'){ drawLives(); drawList(); endGhost(e.type === 'won'); }
   }
-  drawClock();
+  drawClock(); drawBattery();
   hurtEl.style.opacity = ghostGame.immune > 0 ? 0.25 + 0.75*Math.max(0, (ghostGame.immune - GAME.IMMUNE_AFTER_FREEZE_S)/GAME.FREEZE_S) : 0;
   const t = performance.now()/1000, near = Math.min(...ghostGame.ghosts.map(g => Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) + Math.max(0, Math.abs(g.pos.y - player.pos.y) - 1)*3));
   while (ghostObjs.length < ghostGame.ghosts.length) ghostObjs.push(makeGhost());
@@ -3158,7 +3178,25 @@ function makeItem(id){
   scene.add(g); return g;
 }
 function showItems(){ ghostGame.items.forEach((it, i) => { const o = itemObjs[i] ??= makeItem(it.id); o.visible = !it.found; o.userData.y = it.spot.y + 0.42; o.position.set(it.spot.x, o.userData.y, it.spot.z); }); }
-function animateItems(t){ for (const o of itemObjs) if (o.visible){ o.rotation.y = t*1.4; o.position.y = o.userData.y + Math.sin(t*2.2)*0.05; } }
+const ITEM_SEEN = {dark:[1.4, 3], light:[8, 13]};        // items fade out between these distances (m), flashlight off / on
+const fadeOut = (d, [a, b]) => 1 - Math.max(0, Math.min(1, (d - a)/(b - a)));
+function animateItems(t){
+  itemObjs.forEach((o, i) => { if (ghostGame.items[i].found) return;
+    o.rotation.y = t*1.4; o.position.y = o.userData.y + Math.sin(t*2.2)*0.05;
+    const f = fadeOut(o.position.distanceTo(camTarget), flash.on ? ITEM_SEEN.light : ITEM_SEEN.dark); o.visible = f > 0.01;
+    for (const c of o.children) if (c.isSprite) c.material.opacity = f*0.8; else c.material.emissiveIntensity = 0.22*f; });
+  // batteries: a small cell on the floor with a twinkling glint
+  ghostGame.batteries.forEach((b, i) => { const o = batteryObjs[i] ??= makeBattery(), d = Math.hypot(b.x - player.pos.x, b.y - player.pos.y, b.z - player.pos.z), f = fadeOut(d, [GAME.BATTERY_GLINT*0.75, GAME.BATTERY_GLINT]);
+    o.visible = d < GAME.BATTERY_GLINT*1.6; o.position.set(b.x, b.y + 0.12, b.z); o.rotation.y = b.x; const g = o.userData.glint, k = Math.max(0, Math.sin(t*2.6 + b.z))**6; g.material.opacity = f*(0.45 + 0.55*k); g.scale.setScalar(0.4 + 0.5*k); g.material.rotation = t*0.5; });
+  for (let i = ghostGame.batteries.length; i < batteryObjs.length; i++) batteryObjs[i].visible = false;
+}
+const batteryObjs = [];
+function makeBattery(){
+  const g = new THREE.Group(), cell = new THREE.Group(), add = (r, h, y, c, m) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), new THREE.MeshStandardMaterial({color:c, roughness:.35, metalness:m})); o.position.y = y; cell.add(o); };
+  add(0.055, 0.2, 0, 0x1c1f24, .3); add(0.0555, 0.06, 0.075, 0xc98a2b, .6); add(0.022, 0.025, 0.112, 0xd8dde0, .9); cell.rotation.z = Math.PI/2; cell.position.y = -0.06; g.add(cell);
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); for (const [w, h] of [[30, 2.2], [2.2, 30], [7, 7]]){ const r = x.createRadialGradient(0, 0, 0, 0, 0, 1); r.addColorStop(0, 'rgba(215,240,255,1)'); r.addColorStop(1, 'rgba(150,210,255,0)'); x.save(); x.translate(32, 32); x.scale(w, h); x.fillStyle = r; x.fillRect(-1, -1, 2, 2); x.restore(); }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, fog:false})); s.position.y = 0.06; g.add(s); g.userData.glint = s; scene.add(g); return g;
+}
 const listEl = document.getElementById('items');
 function drawList(){
   const all = ghostGame.items.every(i => i.found);
@@ -3191,10 +3229,11 @@ function drawGhostDebug(){
     const px = v => (v - MAP.x0)*MK, pz = v => (v - MAP.z0)*MK, hex = '#' + col.toString(16).padStart(6, '0');
     mg.fillStyle = hex + '66'; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); mg.arc(px(g.pos.x), pz(g.pos.z), range*MK, Math.PI/2 - g.heading - half, Math.PI/2 - g.heading + half); mg.closePath(); mg.fill();
     mg.strokeStyle = '#ff3df0'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); for (const p of g.path) mg.lineTo(px(p.x), pz(p.z)); mg.stroke();
+    if (!i){ mg.fillStyle = '#7fd4ff'; for (const b of ghostGame.batteries) mg.fillRect(px(b.x) - 4, pz(b.z) - 4, 8, 8); }
     mg.fillStyle = '#111'; mg.beginPath(); mg.arc(px(g.pos.x), pz(g.pos.z), 6, 0, TAU); mg.fill();
     lines.push(`ghost ${i + 1}: ${floorOf(g.pos.y) + 1}F ${placeName(g.pos.x, g.pos.y, g.pos.z)}\n  ${g.state}${g.timer > 0 ? ' ' + g.timer.toFixed(1) + ' s' : ''}\n  speed ${g.speed.toFixed(2)} m/s   distance ${Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z).toFixed(1)} m\n  sees you ${g.visible ? 'YES' : 'no'}   path points ${g.path.length}`);
   });
-  lines.push(`you: ${floorOf(player.pos.y) + 1}F${player.kneel ? ', kneeling' : ''}${ghostGame.bush !== null ? ', in a bush' : ''}${ghostGame.immune > 0 ? `, immune ${ghostGame.immune.toFixed(1)} s` : ''}`);
+  lines.push(`you: ${floorOf(player.pos.y) + 1}F${player.kneel ? ', kneeling' : ''}, battery ${ghostGame.battery.toFixed(0)} s, batteries: ${ghostGame.batteries.map(b => b.floor + 1 + 'F').join(' ')}${ghostGame.bush !== null ? ', in a bush' : ''}${ghostGame.immune > 0 ? `, immune ${ghostGame.immune.toFixed(1)} s` : ''}`);
   gdbgEl.style.display = 'block'; gdbgEl.textContent = lines.join('\n');
 }
 
@@ -3374,6 +3413,15 @@ function runGhostTests(out){                       // rule tests on an empty fie
       const pl = {x:p[0], y:p[1], z:p[2], light:false}, game = createGame({world:ghostWorld, nav, player:pl, rng:() => k}); game.timeLeft = 0.01; game.update(0.02, pl); const g = game.ghosts[0].pos;
       if (Math.abs(g.y - p[1]) < 3 || Math.hypot(g.x - p[0], g.z - p[2]) < 40) bad.push(p.map(v => v.toFixed(0)).join(',')); }
     if (part('rules') || part('items')) add('new ghost: another floor and at least 40 m away, wherever the player is', !bad.length, bad.join(' ')); }
+  if (part('items')){                                                 // batteries in the real building: the player's own legs can get to them
+    const seen = new Set(), bad = []; let n = 0; const from = {x:GHOST_START[0], y:GHOST_START[1], z:GHOST_START[2]};
+    for (let s = 1; s <= 12; s++){ const p = [GHOST_START, [0, 0, 0], [-60, 8, 17], [-34, 12, -7]][s % 4], pl = {x:p[0], y:p[1], z:p[2], light:false}, game = createGame({world:ghostWorld, nav, player:pl, rng:rngOf(s*977)});
+      if (game.batteries.length !== 3 || new Set(game.batteries.map(b => b.floor)).size !== 3) bad.push('start');
+      for (const b of game.batteries){ n++; seen.add(b.floor); const path = findPath(ghostWorld, nav, from, b); if (!path || path.partial){ bad.push('no way'); continue; }
+        player.pos.set(from.x, from.y, from.z); player.vy = 0; player.onGround = true; let ok = true;                  // walk there with the player's real movement (doors open)
+        noDoors(() => { for (const q of path){ let i = 0; while (Math.hypot(q.x - player.pos.x, q.z - player.pos.z) > 0.25 && i++ < 2400){ const dx = q.x - player.pos.x, dz = q.z - player.pos.z, l = Math.hypot(dx, dz); autoInput = {x:dx/l, z:dz/l}; move(1/60); } if (i >= 2400){ ok = false; break; } } }); autoInput = null;
+        if (!ok || Math.hypot(player.pos.x - b.x, player.pos.z - b.z) > GAME.BATTERY_PICK || Math.abs(player.pos.y - b.y) > 1) bad.push(`stopped at ${player.pos.toArray().map(v => v.toFixed(1))} for ${[b.x, b.y, b.z]}`); } }
+    player.pos.set(...SPAWN); add('batteries: 3 floors each game, and the player can walk to every one', !bad.length && seen.size === 4, bad.length ? bad.slice(0, 3).join(' | ') : `${n} checked, floors ${[...seen].map(f => f + 1).sort().join('/')}`); }
   { const miss = Object.entries(ROOMS).filter(([n, r]) => !nav.nodes.some(p => { const a = r.P(0, 0), b = r.P(r.W, r.D); return Math.abs(p.y - r.y) < 1 && p.x > Math.min(a[0], b[0]) && p.x < Math.max(a[0], b[0]) && p.z > Math.min(a[1], b[1]) && p.z < Math.max(a[1], b[1]); })).map(([n]) => n);
     add('waypoints inside every room', !miss.length, miss.length ? 'missing: ' + miss.join(', ') : `${Object.keys(ROOMS).length} rooms`); }
   // walk (not teleport) from one far start per floor to every item spot
