@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V3 = THREE.Vector3, Qt = THREE.Quaternion;
 // how far each body part is pulled in toward its bone (0..1)
-const SLIM = {spine_01:.14, spine_02:.18, spine_03:.24, clavicle_l:.28, clavicle_r:.28, upperarm_l:.40, upperarm_r:.40, lowerarm_l:.30, lowerarm_r:.30, neck_01:.24, thigh_l:.14, thigh_r:.14, calf_l:.16, calf_r:.16};
+const SLIM = {spine_01:.14, spine_02:.18, spine_03:.24, clavicle_l:.28, clavicle_r:.28, upperarm_l:.40, upperarm_r:.40, lowerarm_l:.16, lowerarm_r:.16, neck_01:.24, thigh_l:.14, thigh_r:.14, calf_l:.16, calf_r:.16};
 const AXIS_END = {spine_01:'spine_02', spine_02:'spine_03', spine_03:'neck_01', neck_01:'Head', clavicle_l:'upperarm_l', clavicle_r:'upperarm_r', upperarm_l:'lowerarm_l', upperarm_r:'lowerarm_r',
   lowerarm_l:'hand_l', lowerarm_r:'hand_r', thigh_l:'calf_l', thigh_r:'calf_r', calf_l:'foot_l', calf_r:'foot_r'};
 const SHOULDERS = {m:0.87, f:0.95}, HEAD = 1.05, SPREAD = {m:0, f:0.13};           // shoulder width, head size (× the base mesh), arms held out from the body (rad)
@@ -171,10 +171,10 @@ export function dress(root, sex, look){
   for (const s of [-1, 1]){
     const x = s*(f ? 0.108 : 0.122), path = [];
     for (let a = 200; a >= 25; a -= 12){ const r = a*Math.PI/180; path.push(hit(top, new V3(x, chestY + 0.07, -0.02), new V3(0, Math.sin(r), Math.cos(r)))); }         // over the shoulder, back → front
-    for (let k = 0; k <= 12; k++){ const u = k/12, psi = (0.5 + 1.95*u*u)*s, y = chestY + 0.075 - 0.27*Math.sqrt(u); path.push(hit(top, new V3(0, y, -0.01), new V3(Math.sin(psi), 0, Math.cos(psi)))); }   // down the chest, under the arm, back to the pack
+    for (let k = 0; k <= 26; k++){ const u = k/26, psi = (0.5 + 1.95*u*u)*s, y = chestY + 0.075 - 0.27*Math.sqrt(u); path.push(hit(top, new V3(0, y, -0.01), new V3(Math.sin(psi), 0, Math.cos(psi)))); }   // down the chest, under the arm, back to the pack
     const P = path.filter(Boolean), M = {p:[], n:[], w:[], t:[]};
     for (let k = 0; k < 8; k++) for (let i = 1; i < P.length - 1; i++){ P[i].p.lerp(P[i - 1].p.clone().add(P[i + 1].p).multiplyScalar(0.5), 0.4); P[i].n.lerp(P[i - 1].n.clone().add(P[i + 1].n), 0.3).normalize(); }
-    P.forEach(h => h.p.addScaledVector(h.n, 0.004));
+    P.forEach(h => h.p.addScaledVector(h.n, 0.006));
     P.forEach((h, i) => { const t = P[Math.min(P.length - 1, i + 1)].p.clone().sub(P[Math.max(0, i - 1)].p).normalize(), c = t.clone().cross(h.n).normalize(), n = c.clone().cross(t).normalize(); if (n.dot(h.n) < 0) n.negate();
       const w = 0.021 - 0.007*smooth(0.55, 0.8, i/P.length); for (const [a, b] of [[-1, 0.001], [-0.82, 0.016], [0.82, 0.016], [1, 0.001]]){ M.p.push(h.p.clone().addScaledVector(c, a*w).addScaledVector(n, b)); M.n.push(n.clone().addScaledVector(c, a*(Math.abs(a) > 0.9 ? 1 : 0.2)).normalize()); M.w.push(h.w); }
       if (i) for (let q = 0; q < 3; q++){ const o = (i - 1)*4 + q; M.t.push(o, o + 1, o + 4, o + 1, o + 5, o + 4); } });
