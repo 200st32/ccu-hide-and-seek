@@ -56,6 +56,21 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 #testout{position:fixed;left:10px;top:60px;z-index:9;background:#fff;color:#000;font:12px/1.4 monospace;padding:8px;max-width:90vw;white-space:pre-wrap;display:none}
 @media(max-width:600px),(max-height:500px){#mini{width:160px;height:100px}#help{display:none}#title b{font-size:18px}#title span{display:none}#where{top:auto;bottom:calc(40px + env(safe-area-inset-bottom));font-size:13px;padding:4px 12px}#info{display:none}}
 @media(max-height:500px){#mini{width:136px;height:85px}#start div{padding:18px 22px}#start h1{font-size:22px}#start p{margin-bottom:10px}}
+#lives{top:54px;left:50%;transform:translateX(-50%);display:none;font-size:26px;line-height:1;color:#ff4b4b;letter-spacing:4px}
+#lives .lost{color:#fff;opacity:.3}
+#toast{top:24%;left:50%;transform:translateX(-50%);max-width:90vw;text-align:center;font-size:22px;font-weight:800;background:rgba(18,22,28,.72);padding:12px 22px;border-radius:14px;opacity:0;transition:opacity .25s;text-shadow:none}
+#toast small{font-size:15px;font-weight:500}
+#hurt{inset:0;opacity:0;box-shadow:inset 0 0 160px 40px rgba(190,20,20,.75)}
+#over{position:fixed;inset:0;display:none;place-items:center;background:rgba(12,14,20,.72);z-index:6;padding:16px}
+#over div{background:#fff;color:#1d2a1f;padding:28px 32px;border-radius:16px;max-width:400px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#over h1{margin:0 0 6px;font-size:28px;line-height:1.1}
+#over p{margin:0 0 18px;color:#4a5a4d}
+#over button,#start #goGhost{font:800 16px "Noto Sans TC",sans-serif;padding:12px 26px;min-height:44px;border:0;border-radius:999px;background:#c8553d;color:#fff;cursor:pointer}
+#over button:focus-visible{outline:3px solid #ffd34d;outline-offset:3px}
+#over #quit{background:#eef1ec;color:#1d2a1f}
+#start #goGhost{background:#2b2f45;margin-top:10px}
+#gdbg{position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(200px + env(safe-area-inset-top));z-index:4;background:rgba(0,0,0,.7);color:#ffd7f8;font:12px/1.45 ui-monospace,Consolas,monospace;padding:6px 10px;border-radius:6px;white-space:pre;display:none;pointer-events:none;margin:0}
+@media(max-width:600px),(max-height:500px){#lives{top:calc(56px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:22px}#toast{font-size:17px}}
 </style>
 <script>
 // Pick the three.js build before any module loads: ?gpu -> WebGPURenderer build (falls back to WebGL2 by itself).
@@ -84,14 +99,21 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 <div class="hud" id="mhelp">左半邊拖曳移動（推到底衝刺）· 右半邊拖曳看 <br>Drag left side to move (push far to sprint) · drag right side to look</div>
 <pre id="testout"></pre>
 <pre id="stats"></pre>
-<div id="start"><div><h1>中正大學 活動中心</h1><p>Explore all four floors of the Student Activity Center. The main entrance is on 3F. 正門在三樓，小吃街在一樓。</p><div id="pick" role="group" aria-label="Character 角色"><span>角色 Character</span><button type="button" data-sex="m" aria-pressed="true">男 Male</button><button type="button" data-sex="f" aria-pressed="false">女 Female</button></div><button id="go">開始 Start</button><a href="index.html">← Whole campus 全校園</a></div></div>
+<div class="hud" id="hurt"></div>
+<div class="hud" id="lives" role="img"></div>
+<div class="hud" id="toast" role="status"></div>
+<pre id="gdbg"></pre>
+<div id="over"><div><h1>遊戲結束 Game over</h1><p>三條命都沒了。<br>The ghost caught you three times.</p><button id="again" type="button">再玩一次 Play again</button> <button id="quit" type="button">離開 Quit</button></div></div>
+<div id="start"><div><h1>中正大學 活動中心</h1><p>Explore all four floors of the Student Activity Center. The main entrance is on 3F. 正門在三樓，小吃街在一樓。</p><div id="pick" role="group" aria-label="Character 角色"><span>角色 Character</span><button type="button" data-sex="m" aria-pressed="true">男 Male</button><button type="button" data-sex="f" aria-pressed="false">女 Female</button></div><button id="go">自由探索 Explore</button><br><button id="goGhost" type="button">鬼模式 Ghost mode</button><a href="index.html">← Whole campus 全校園</a></div></div>
 
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { GAME, createGame, buildNav } from './ghost-game.js';
 
 const Q = new URLSearchParams(location.search);
+const { runRuleTests } = Q.has('test') ? await import('./ghost-tests.js') : {};
 const canvas = document.getElementById('game');
 const MOBILE = matchMedia('(pointer:coarse)').matches || innerWidth < 700;
 
@@ -682,14 +704,14 @@ const LAKE = {x:26, z:66, rx:113, rz:19};
 const inLake = (x, z, pad = 0) => ((x - LAKE.x)/(LAKE.rx + pad))**2 + ((z - LAKE.z)/(LAKE.rz + pad))**2 < 1;
 
 // ---------- queries used by movement and camera ----------
-function groundAt(x, z, feet){
+function groundAt(x, z, feet, step = STEP){
   let g = 0;
   for (const c of near(x, z)){
     if (c.off) continue;
-    if (c.helix){ const h = hxGround(c, x, z, feet + STEP); if (h > g) g = h; continue; }
+    if (c.helix){ const h = hxGround(c, x, z, feet + step); if (h > g) g = h; continue; }
     if (!inside(c, x, z)) continue;
     const t = c.top ? c.top(x, z) : c.y1;
-    if (t <= feet + STEP && t > g) g = t;
+    if (t <= feet + step && t > g) g = t;
   }
   return g;
 }
@@ -701,18 +723,18 @@ function ceilingAt(x, z, feet){
   }
   return cl;
 }
-function pushOut(p, feet){
+function pushOut(p, feet, step = STEP){
   for (let pass = 0; pass < 3; pass++){
     let moved = false;
     for (const c of near(p.x, p.z)){
       if (c.helix || c.off) continue;
       const b = c.box; if (p.x < b.x0-R || p.x > b.x1+R || p.z < b.z0-R || p.z > b.z1+R) continue;
       if (c.y0 >= feet + HEAD) continue;
-      if (!c.top && c.y1 <= feet + STEP) continue;
+      if (!c.top && c.y1 <= feet + step) continue;
       const ins = inside(c, p.x, p.z), [cx, cz, d] = closestOn(c, p.x, p.z);
       if (!ins && d >= R) continue;
       const hi = c.top ? c.top(ins ? p.x : cx, ins ? p.z : cz) : c.y1;
-      if (hi <= feet + STEP) continue;
+      if (hi <= feet + step) continue;
       let nx = ins ? cx - p.x : p.x - cx, nz = ins ? cz - p.z : p.z - cz; const l = Math.hypot(nx, nz) || 1;
       p.x = cx + nx/l*R*1.001; p.z = cz + nz/l*R*1.001; moved = true;
     }
@@ -2169,6 +2191,7 @@ sign('活動中心 側門', 'Side Exit', SIDE_X, L[2] + 3.0, -BZ + 0.16, 0, 3, 0
 }
 
 const PLANTERS = [];   // planted with the outdoor bush model
+const BUSHES = [];     // {x, y, z, r} of every bush (planters included): hiding spots for ghost mode
 // --- atrium furniture: stone benches, planters, club booth tables on the 2F north gallery ---
 for (const [x, z] of [[4, -4], [12, 10], [-8, 12], [-10, -6]]) boxS(x - 1.6, z - 0.3, x + 1.6, z + 0.3, 0, 0.45, 'concrete');
 for (const [x, z] of [[-2, 14], [22, 12], [-12, 4]]){ boxS(x - 1, z - 1, x + 1, z + 1, 0, 0.6, 'concrete'); PLANTERS.push([x, 0.55, z]); }
@@ -2309,7 +2332,7 @@ const lowSteps = [];   // what to give up on a slow GPU, in order (run by dynami
   const T_SHRUB = leafTex(['#4a6b2c','#3d5b25','#587a34','#345020'], 17, 330);
   const bush = new THREE.InstancedMesh(mergeGeometries(shell), leafMat(T_SHRUB, 0xffffff, 'shrub', 0.012), bushes.length), core = new THREE.InstancedMesh(coreG, mat(0x2c3f1e, {roughness:1}), bushes.length);
   bush.castShadow = core.castShadow = bush.receiveShadow = true;
-  bushes.forEach(([x, y, z], i) => { const s = i < nb ? 0.95 + rand()*0.5 : 0.85; M.compose(P.set(x, y, z), QQ.setFromAxisAngle(UP, rand()*TAU), S.set(s, s*(0.85 + rand()*0.25), s));
+  bushes.forEach(([x, y, z], i) => { const s = i < nb ? 0.95 + rand()*0.5 : 0.85; BUSHES.push({x, y, z, r:s}); M.compose(P.set(x, y, z), QQ.setFromAxisAngle(UP, rand()*TAU), S.set(s, s*(0.85 + rand()*0.25), s));
     bush.setMatrixAt(i, M); core.setMatrixAt(i, M); bush.setColorAt(i, LC.setHSL(0.18 + rand()*0.07, 0.22, 0.60 + rand()*0.16)); });
   scene.add(core);
   scene.add(bush);   // bushes have no collider: hiding spots
@@ -2718,6 +2741,141 @@ function drawMini(f){
   mg.restore();
 }
 
+// =====================================================================================
+//  GHOST MODE — rules live in ghost-game.js; here: what the building looks like to them, drawing, HUD
+// =====================================================================================
+// step 1: the ghost stays on the 1F atrium (plaza + arcades around it) and only cares about a player who is there
+const ATRIUM = {x0:WX + 0.6, z0:NZ + 0.6, x1:EX - 0.6, z1:BZ - 0.6, y1:1.7};
+const GHOST_CLIMB = 1.4;                   // in a chase it can get onto anything the player can jump onto (planters, counters)
+const NAV_GRID = 5, NAV_LINK = 9;          // waypoint spacing / longest link (m)
+const ghostWorld = {
+  inArea: (x, y, z) => x > ATRIUM.x0 && x < ATRIUM.x1 && z > ATRIUM.z0 && z < ATRIUM.z1 && y < ATRIUM.y1,
+  sees(a, b){
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)/0.1);
+    for (let i = 1; i < n; i++) if (solidAt(a.x + (b.x - a.x)*i/n, a.y + (b.y - a.y)*i/n, a.z + (b.z - a.z)*i/n)) return false;
+    return true;
+  },
+  bushAt(x, y, z){ for (let i = 0; i < BUSHES.length; i++){ const b = BUSHES[i]; if (Math.hypot(x - b.x, z - b.z) < b.r && Math.abs(y - b.y) < 1) return i; } return null; },
+  move(p, dx, dz, climb){
+    const st = climb ? GHOST_CLIMB : STEP, q = {x:p.x + dx, y:p.y, z:p.z + dz};
+    pushOut(q, p.y, st);
+    const g = groundAt(q.x, q.z, p.y, st);
+    if (specialBlocked(q.x, q.z, p.y) || g < p.y - GHOST_CLIMB || !ghostWorld.inArea(q.x, g, q.z)) return;
+    p.x = q.x; p.y = g; p.z = q.z;
+  },
+  walkable(a, b, climb){
+    const st = climb ? GHOST_CLIMB : STEP, l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(l/0.25)), q = {x:0, z:0};
+    let y = a.y;
+    for (let i = 1; i <= n; i++){
+      const x = a.x + (b.x - a.x)*i/n, z = a.z + (b.z - a.z)*i/n;
+      q.x = x; q.z = z; pushOut(q, y, st);
+      if (Math.hypot(q.x - x, q.z - z) > (i === n ? 0.4 : 0.05) || specialBlocked(x, z, y)) return false;
+      const g = groundAt(x, z, y, st); if (g < y - (climb ? GHOST_CLIMB : SNAP) || !ghostWorld.inArea(x, g, z)) return false;
+      y = g;
+    }
+    return Math.abs(y - b.y) < 1.2;
+  },
+};
+let ghostNav = null;
+function getNav(){
+  if (ghostNav) return ghostNav;
+  const nodes = [];
+  for (let x = ATRIUM.x0 + 1.4; x < ATRIUM.x1; x += NAV_GRID) for (let z = ATRIUM.z0 + 1.4; z < ATRIUM.z1; z += NAV_GRID){
+    const q = {x, z}; pushOut(q, 0); if (Math.hypot(q.x - x, q.z - z) < 0.01 && groundAt(x, z, 0) === 0) nodes.push({x, y:0, z});
+  }
+  const nav = buildNav(ghostWorld, nodes, NAV_LINK), comp = nodes.map(() => -1);
+  let best = 0; const size = [];
+  nodes.forEach((_, s) => { if (comp[s] >= 0) return; const k = size.length, st = [s]; size.push(0); comp[s] = k; while (st.length){ const u = st.pop(); size[k]++; for (const [v] of nav.links[u]) if (comp[v] < 0){ comp[v] = k; st.push(v); } } if (size[k] > size[best]) best = k; });
+  return ghostNav = buildNav(ghostWorld, nodes.filter((_, i) => comp[i] === best), NAV_LINK);   // keep only what is connected
+}
+const farthestNode = p => getNav().nodes.reduce((a, b) => Math.hypot(b.x - p.x, b.z - p.z) > Math.hypot(a.x - p.x, a.z - p.z) ? b : a);
+
+// ---------- ghost: placeholder model (the real one comes in step 5) ----------
+const GHOST_EYE = {calm:0xffd34d, angry:0xff2a1a, frozen:0x6fb7ff};
+function makeGhost(){
+  const g = new THREE.Group(), sheet = new THREE.MeshStandardMaterial({color:0xe9eef2, roughness:.9, emissive:0x8899aa, emissiveIntensity:.25});
+  const pts = [[0.46, 0.05], [0.4, 0.6], [0.34, 1.2], [0.33, 1.55], [0.27, 1.85], [0.14, 2.03], [0.001, 2.08]].map(([r, y]) => new THREE.Vector2(r, y));
+  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), sheet); body.castShadow = true; g.add(body);
+  const eye = new THREE.MeshBasicMaterial({color:GHOST_EYE.calm}), dark = new THREE.MeshBasicMaterial({color:0x101418});
+  for (const s of [-1, 1]){ const e = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), eye); e.position.set(s*0.11, 1.72, 0.27); g.add(e);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.5, 4, 8), sheet); arm.position.set(s*0.34, 1.3, 0.25); arm.rotation.x = -1.2; arm.castShadow = true; g.add(arm); }
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), dark); mouth.position.set(0, 1.52, 0.3); g.add(mouth);
+  g.userData = {eye, mouth}; scene.add(g); return g;
+}
+
+// ---------- game session + HUD ----------
+const GHOST_DEBUG = Q.has('ghostdebug');
+const livesEl = document.getElementById('lives'), toastEl = document.getElementById('toast'), hurtEl = document.getElementById('hurt'), overEl = document.getElementById('over');
+const GHOST_START = [...UV(0, 19).slice(0, 1), L[1], UV(0, 19)[1]];   // step 1: start on the 2F landing, looking down at the plaza
+let ghostGame = null, ghostObjs = [], toastT = 0;
+function toast(html, s = 2.5){ toastEl.innerHTML = html; toastEl.style.opacity = 1; toastT = s; }
+function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i) => `<span class="${i < ghostGame.lives ? '' : 'lost'}">♥</span>`).join(''); livesEl.setAttribute('aria-label', `${ghostGame.lives} lives`); }
+const ghostPlayer = () => ({x:player.pos.x, y:player.pos.y, z:player.pos.z, light:true});   // the flashlight arrives in step 5: always on until then
+function startGhost(){
+  player.pos.set(...GHOST_START); Object.assign(player, {vy:0, onGround:true, speed:0, stamina:1, prep:0, land:0, stepVis:0, heading:SPAWN_YAW - Math.PI});
+  yaw = SPAWN_YAW; pitch = 0.28;
+  ghostObjs.forEach(o => scene.remove(o));
+  ghostGame = createGame({world:ghostWorld, nav:getNav(), player:ghostPlayer()});
+  ghostGame.addGhost(farthestNode(player.pos));
+  ghostObjs = ghostGame.ghosts.map(makeGhost);
+  overEl.style.display = 'none'; livesEl.style.display = 'block'; drawLives();
+  start(); toast('鬼在一樓中庭徘徊…<br><small>A ghost haunts the 1F atrium. Keep out of its sight.</small>', 4);
+}
+function endGhost(){
+  running = false; for (const k in keys) keys[k] = false; doorBtn.style.display = 'none'; doorNear = null;
+  document.exitPointerLock?.(); toastEl.style.opacity = 0; overEl.style.display = 'grid'; document.getElementById('again').focus();
+}
+function updateGhost(dt){
+  if (toastT > 0 && (toastT -= dt) <= 0) toastEl.style.opacity = 0;
+  if (!ghostGame) return;
+  if (running) for (const e of ghostGame.update(dt, ghostPlayer())){
+    if (e.type === 'spotted') toast('<b>！</b> 鬼看到你了！快跑！<br><small>It sees you! Run!</small>', 1.5);
+    else if (e.type === 'lost') toast('鬼跟丟了，正在找你<br><small>It lost you and is searching</small>', 2);
+    else if (e.type === 'caught' && e.lives > 0){ drawLives(); toast(`被抓到了！剩 ${e.lives} 條命，快逃！<br><small>Caught! ${e.lives} ${e.lives === 1 ? 'life' : 'lives'} left. Get away!</small>`, 3.5); }
+    else if (e.type === 'over'){ drawLives(); endGhost(); }
+  }
+  hurtEl.style.opacity = ghostGame.immune > 0 ? 0.25 + 0.75*Math.max(0, (ghostGame.immune - GAME.IMMUNE_AFTER_FREEZE_S)/GAME.FREEZE_S) : 0;
+  ghostGame.ghosts.forEach((g, i) => {
+    const o = ghostObjs[i], u = o.userData, angry = g.state === 'scream' || g.state === 'chase' || g.state === 'turnstop', k = 1 - Math.exp(-dt*16);
+    o.position.set(g.pos.x, o.userData.y === undefined ? g.pos.y : u.y + (g.pos.y - u.y)*k, g.pos.z); u.y = o.position.y;
+    let d = g.heading - o.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); o.rotation.y += d*k;
+    o.rotation.x = g.state === 'chase' ? 0.18 : 0; if (g.state === 'scream') o.position.x += Math.sin(performance.now()*0.09)*0.03;
+    u.mouth.scale.set(1, g.state === 'scream' ? 2.4 : 1, 1); u.eye.color.setHex(g.state === 'frozen' ? GHOST_EYE.frozen : angry ? GHOST_EYE.angry : GHOST_EYE.calm);
+  });
+  if (GHOST_DEBUG) drawGhostDebug();
+}
+
+// ---------- ?ghostdebug: state text, sight cone, path, waypoint graph (3D + minimap) ----------
+const gdbgEl = document.getElementById('gdbg'), gdbg = [];
+let gdbgNav = null;
+function drawGhostDebug(){
+  const over = (color, o = {}) => ({color, transparent:true, depthTest:false, depthWrite:false, toneMapped:false, ...o});
+  if (!gdbgNav){
+    const nav = getNav(), p = []; nav.links.forEach((l, i) => l.forEach(([j]) => { if (j > i) for (const n of [nav.nodes[i], nav.nodes[j]]) p.push(n.x, n.y + 0.1, n.z); }));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    gdbgNav = new THREE.LineSegments(g, new THREE.LineBasicMaterial({color:0x2a6e9f, transparent:true, opacity:.35, depthWrite:false})); scene.add(gdbgNav);
+  }
+  const lines = [], half = GAME.SIGHT_CONE_DEG/2*Math.PI/180;
+  ghostGame.ghosts.forEach((g, i) => {
+    if (!gdbg[i]){
+      const cone = new THREE.Mesh(new THREE.CircleGeometry(1, 40, Math.PI/2 - half, 2*half).rotateX(Math.PI/2), new THREE.MeshBasicMaterial(over(0xffffff, {opacity:.16, side:THREE.DoubleSide, depthTest:true})));
+      const path = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial(over(0xff3df0))), last = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), new THREE.MeshBasicMaterial(over(0xff3df0, {opacity:.6})));
+      path.frustumCulled = false; scene.add(cone, path, last); gdbg[i] = {cone, path, last};
+    }
+    const D = gdbg[i], range = ghostPlayer().light ? GAME.SIGHT_LIGHT : GAME.SIGHT_DARK, col = g.visible ? 0xff2a1a : g.state === 'search' ? 0xff9a3c : g.state === 'frozen' ? 0x6fb7ff : 0xffe34d;
+    D.cone.position.set(g.pos.x, g.pos.y + 0.12, g.pos.z); D.cone.rotation.y = g.heading; D.cone.scale.setScalar(range); D.cone.material.color.setHex(col);
+    D.path.geometry.dispose(); D.path.geometry = new THREE.BufferGeometry().setFromPoints([g.pos, ...g.path].map(p => new THREE.Vector3(p.x, p.y + 0.3, p.z)));
+    D.last.visible = !!g.lastSeen && g.state !== 'patrol'; if (g.lastSeen) D.last.position.set(g.lastSeen.x, g.lastSeen.y + 0.3, g.lastSeen.z);
+    const px = v => (v - MAP.x0)*MK, pz = v => (v - MAP.z0)*MK, hex = '#' + col.toString(16).padStart(6, '0');
+    mg.fillStyle = hex + '66'; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); mg.arc(px(g.pos.x), pz(g.pos.z), range*MK, Math.PI/2 - g.heading - half, Math.PI/2 - g.heading + half); mg.closePath(); mg.fill();
+    mg.strokeStyle = '#ff3df0'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); for (const p of g.path) mg.lineTo(px(p.x), pz(p.z)); mg.stroke();
+    mg.fillStyle = '#111'; mg.beginPath(); mg.arc(px(g.pos.x), pz(g.pos.z), 6, 0, TAU); mg.fill();
+    lines.push(`ghost ${i + 1}: ${g.state}${g.timer > 0 ? ' ' + g.timer.toFixed(1) + ' s' : ''}\n  speed ${g.speed.toFixed(2)} m/s   distance ${Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z).toFixed(1)} m\n  sees you ${g.visible ? 'YES' : 'no'}   path points ${g.path.length}`);
+  });
+  lines.push(`you: ${ghostWorld.inArea(player.pos.x, player.pos.y, player.pos.z) ? 'in the atrium' : 'outside its area'}${ghostGame.bush !== null ? ', in a bush' : ''}${ghostGame.immune > 0 ? `, immune ${ghostGame.immune.toFixed(1)} s` : ''}`);
+  gdbgEl.style.display = 'block'; gdbgEl.textContent = lines.join('\n');
+}
+
 // ---------- frame ----------
 const stamBar = document.querySelector('#stam i'), info = document.getElementById('info');
 const camTarget = new THREE.Vector3(), camDir = new THREE.Vector3();
@@ -2844,6 +3002,7 @@ function loop(){
     if (name !== lastPlace){ placeEl.textContent = name; lastPlace = name; }
   }
   drawMini(lastFloor < 0 ? 2 : Math.min(3, lastFloor));
+  updateGhost(running ? dt : 0);
   tickNature(performance.now()/1000);
   sun.shadow.needsUpdate = (frame & 1) === 0;                          // nearly everything is static: redraw the shadow map every other frame
   renderer.info.reset();
@@ -2863,6 +3022,14 @@ document.getElementById('go').addEventListener('click', () => {
   start(); yaw = SPAWN_YAW; lockMouse(); canvas.focus();
 });
 
+document.getElementById('goGhost').addEventListener('click', () => {
+  if (MOBILE) document.documentElement.requestFullscreen?.({navigationUI:'hide'})?.catch?.(() => {});
+  startGhost(); lockMouse(); canvas.focus();
+});
+document.getElementById('again').addEventListener('click', () => { startGhost(); lockMouse(); canvas.focus(); });
+document.getElementById('quit').addEventListener('click', () => location.reload());
+if (Q.has('ghost')) startGhost();                                      // ?ghost: straight into ghost mode
+
 // ---------- debug: ?shot=x,y,z,yaw,pitch,dist[,turn]  (place player + camera for screenshots; turn rotates the character) ----------
 if (Q.has('shot')){
   const [x, y, z, yw, pt, ds, turn] = Q.get('shot').split(',').map(Number);
@@ -2873,6 +3040,23 @@ if (Q.has('shot')){
 
 // ---------- self-test: ?test walks scripted routes through the building and reports where each ends ----------
 function helixPath(cx, cz, r, exit, turns){ const p = []; for (let s = 0.3; s <= turns*TAU + 1e-6; s += 0.3) p.push([cx + r*Math.cos(exit + s), cz + r*Math.sin(exit + s)]); return p; }
+function runGhostTests(out){                       // rule tests on an empty field, then the ghost in the real atrium
+  const add = (name, ok, info = '') => out.push(`${ok ? 'PASS' : 'FAIL'}  Ghost: ${name}  ${info}`), DT = 1/60;
+  for (const [ok, name, info] of runRuleTests()) add(name, ok, info);
+  const nav = getNav(); add('atrium waypoints all connected', nav.nodes.length > 25 && nav.links.every(l => l.length), `${nav.nodes.length} waypoints`);
+  { let seed = 1; const rng = () => (seed = seed*16807 % 2147483647)/2147483647, pl = {x:SPAWN[0], y:SPAWN[1], z:SPAWN[2], light:true};
+    const game = createGame({world:ghostWorld, nav, player:pl, rng}), g = game.addGhost(nav.nodes[0]), cells = new Set(); let bad = 0, still = 0, worst = 0, x = g.pos.x, z = g.pos.z;
+    for (let t = 0; t < 180; t += DT){ game.update(DT, pl); const q = {x:g.pos.x, z:g.pos.z}; pushOut(q, g.pos.y); if (Math.hypot(q.x - g.pos.x, q.z - g.pos.z) > 0.05 || !ghostWorld.inArea(g.pos.x, g.pos.y, g.pos.z)) bad++;
+      if (Math.hypot(g.pos.x - x, g.pos.z - z) < 0.001) worst = Math.max(worst, still += DT); else still = 0; x = g.pos.x; z = g.pos.z; cells.add(Math.round(x/10) + ',' + Math.round(z/10)); }
+    add('patrols the atrium for 3 min: never in a wall, never stuck', !bad && worst < 1 && cells.size >= 12, `${cells.size} areas visited, longest stop ${worst.toFixed(2)} s, ${bad} bad frames`); }
+  const catches = (name, p, from, want = true, prep) => { const pl = {x:p[0], y:p[1], z:p[2], light:true}, game = createGame({world:ghostWorld, nav, player:pl, rng:() => 0.4}), g = game.addGhost({x:from[0], y:0, z:from[1]});
+    g.state = 'chase'; g.lastSeen = {...pl}; g.heading = Math.atan2(p[0] - from[0], p[2] - from[1]); prep?.(game, g); let t = 0; for (; t < 12 && game.lives === GAME.LIVES; t += DT) game.update(DT, pl);
+    add(name, (game.lives < GAME.LIVES) === want, `${t.toFixed(1)} s, ghost at (${g.pos.x.toFixed(1)}, ${g.pos.y.toFixed(1)}, ${g.pos.z.toFixed(1)}) ${g.state}`); };
+  catches('catches a player across the plaza', [30, 0, 10], [0, 0]);
+  catches('catches a player on the far side of the circle stair', [-25.8, 0, 1], [0, 1]);
+  catches('catches a player standing on a planter (no safe spot)', [22, 0.6, 12], [5, 5], true, (game, g) => { game.bush = ghostWorld.bushAt(22, 0.6, 12); g.sawBush = true; });
+  catches('ignores a player on the 2F gallery', [0, 4, -14], [0, -5], false);
+}
 function runTests(){
   const fa = (r, a) => fanAt(r, a), [TX, TZ] = TOWER_C, [SQX, SQZ] = STC;
   // switchback routes: up lane 1 to the turn, back down lane 2 to the floor landing, repeat
@@ -2955,6 +3139,7 @@ function runTests(){
     const y = player.pos.y, ok = expectStuck ? stuck && Math.abs(y - expectY) < 0.3 : !stuck && Math.abs(y - expectY) < 0.3;
     out.push(`${ok ? 'PASS' : 'FAIL'}  ${name}  → (${player.pos.x.toFixed(1)}, ${y.toFixed(2)}, ${player.pos.z.toFixed(1)})${stuck ? ' [stopped]' : ''}  expect y=${expectY}`);
   }
+  runGhostTests(out);
   const el = document.getElementById('testout');
   el.textContent = out.join('\n') + `\n\ncolliders: ${cols.length}  triangles: ${TRIS}`;
   el.style.display = 'block';

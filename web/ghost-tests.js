@@ -1,0 +1,51 @@
+// Rule tests for ghost-game.js in an empty 80 × 80 m field with optional walls. Used by sac.html?test, and runs in Node too.
+import { GAME, createGame, buildNav } from './ghost-game.js';
+
+// walls: [x0, z0, x1, z1] boxes; bushes: [x, z, r]
+export function fieldWorld(walls = [], bushes = []){
+  const hit = (x, z, r) => walls.some(w => x > w[0] - r && x < w[2] + r && z > w[1] - r && z < w[3] + r);
+  const line = (a, b, r) => { const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z)/0.1)); for (let i = 0; i <= n; i++) if (hit(a.x + (b.x - a.x)*i/n, a.z + (b.z - a.z)*i/n, r)) return false; return true; };
+  return {inArea:(x, y, z) => Math.abs(x) < 40 && Math.abs(z) < 40, sees:(a, b) => line(a, b, 0), walkable:(a, b) => line(a, b, 0.3),
+    bushAt:(x, y, z) => { const i = bushes.findIndex(b => Math.hypot(x - b[0], z - b[1]) < b[2]); return i < 0 ? null : i; },
+    move:(p, dx, dz) => { if (!hit(p.x + dx, p.z, 0.3)) p.x += dx; if (!hit(p.x, p.z + dz, 0.3)) p.z += dz; }};
+}
+export function runRuleTests(){
+  const out = [], check = (name, ok, info = '') => out.push([ok, 'Rule: ' + name, info]);
+  const DT = 1/60;
+  function setup({walls, bushes, at = [0, 0, 10], light = true, heading = 0} = {}){
+    const world = fieldWorld(walls, bushes), nodes = []; for (let x = -30; x <= 30; x += 10) for (let z = -30; z <= 30; z += 10) if (world.walkable({x, z}, {x, z})) nodes.push({x, y:0, z});
+    const pl = {x:at[0], y:at[1], z:at[2], light}, game = createGame({world, nav:buildNav(world, nodes, 15), player:pl, rng:() => 0.37}), g = game.addGhost({x:0, y:0, z:0});
+    g.heading = heading; const log = [];
+    const run = (s, f) => { for (let t = 0; t < s - 1e-9; t += DT){ f?.(t); for (const e of game.update(DT, pl)) log.push({...e, t:game.time}); } };
+    return {game, g, pl, log, run, has:n => log.find(e => e.type === n)};
+  }
+  const spotted = o => { const s = setup(o); s.run(DT); return !!s.has('spotted'); };
+  const polar = (deg, d) => [Math.sin(deg*Math.PI/180)*d, 0, Math.cos(deg*Math.PI/180)*d];
+  check('sees at 24 m, not at 26 m (light on)', spotted({at:[0, 0, 24]}) && !spotted({at:[0, 0, 26]}));
+  check('sees at 11.5 m, not at 13 m (light off)', spotted({at:[0, 0, 11.5], light:false}) && !spotted({at:[0, 0, 13], light:false}));
+  check('cone: 54° yes, 56° no, behind no', spotted({at:polar(54, 8)}) && spotted({at:polar(-54, 8)}) && !spotted({at:polar(56, 8)}) && !spotted({at:polar(180, 8)}));
+  check('a wall blocks sight', !spotted({walls:[[-3, 4, 3, 5]]}));
+  check('a bush hides the player', !spotted({bushes:[[0, 10, 1]]}));
+  { const s = setup({bushes:[[0, 14, 1]]}); s.run(0.3); s.pl.z = 14; s.run(1.6); check('a bush does not help if the ghost saw them go in', s.game.lives === GAME.LIVES - 1 || s.g.visible, `lives ${s.game.lives}`); }
+  { const s = setup({at:[0, 0, 20]}); s.run(0.45); const a = s.g.pos.z; s.run(0.55); const b = s.g.pos.z, z0 = b; s.run(0.5);
+    check('screams 0.5 s on the spot, then runs at 8.25 m/s', a === 0 && Math.abs((s.g.pos.z - z0)/0.5 - GAME.CHASE_SPEED) < 0.2, `${((s.g.pos.z - z0)/0.5).toFixed(2)} m/s`); }
+  { const s = setup({at:[0, 0, -20]}); s.g.path = [{x:0, y:0, z:30}]; s.run(2); check('patrols at 3 m/s', Math.abs(s.g.pos.z - 6) < 0.15, `${(s.g.pos.z/2).toFixed(2)} m/s`); }
+  // turn stop: the player jumps to a new direction as seen from the running ghost
+  const turn = deg => { const s = setup({at:[0, 0, 20]}); s.run(1); const [dx, , dz] = polar(deg, 12); s.g.visible = true; s.pl.x = s.g.pos.x + dx; s.pl.z = s.g.pos.z + dz;
+    // the rule is about the ghost's own turn, so let it know where the player went even when that is outside its cone
+    s.g.lastSeen = {x:s.pl.x, y:0, z:s.pl.z}; s.g.path = []; s.run(0.2); return s; };
+  { const s = turn(50); check('a 50° turn in a chase does not stop it', !s.has('turnstop') && s.g.state === 'chase'); }
+  { const s = turn(75), t = s.has('turnstop'); const p = {...s.g.pos}; s.run(0.75); const still = Math.hypot(s.g.pos.x - p.x, s.g.pos.z - p.z) < 0.01; s.run(0.3);
+    check('a 75° turn stops it for 1 s, then it runs on', !!t && still && Math.hypot(s.g.pos.x - p.x, s.g.pos.z - p.z) > 0.5); }
+  { const s = setup({at:[0, 0, 5]}); s.run(2); const c = s.has('caught'), immuneFor = s.game.immune, p = {...s.g.pos}; 
+    check('catch: one life lost, only once', !!c && s.game.lives === GAME.LIVES - 1);
+    s.run(5 - (s.game.time - c.t) - 0.1); const frozen = s.g.state === 'frozen' && s.g.pos.x === p.x && s.g.pos.z === p.z; s.run(0.2); const awake = s.g.state !== 'frozen';
+    s.run(1.8); const safe = s.game.lives === GAME.LIVES - 1; const v = () => s.has('vulnerable'); s.run(0.2);
+    check('catch: ghost frozen 5 s, player immune until 7 s', frozen && awake && safe && !!v() && Math.abs(v().t - c.t - 7) < 0.05, `immune ends ${(v()?.t - c.t).toFixed(2)} s after the catch`);
+    s.run(30); check('standing still loses all 3 lives → game over', s.game.status === 'over' && s.game.lives === 0); const n = s.log.length; s.run(1); check('nothing happens after game over', s.log.length === n); }
+  { const s = setup({at:[0, 0, 12]}); s.run(0.6); s.pl.x = 500; s.run(8); const l = s.has('lost');
+    s.run(5); const pt = s.has('patrol'); check('lost: runs to the last seen place, searches 8 s, patrols', !!l && !!pt && Math.abs(pt.t - l.t - 8) < 0.05, `${(pt?.t - l?.t).toFixed(2)} s`); }
+  { const s = setup({at:[0, 0, 12], walls:[[-4, 5, 4, 6]]}); s.g.state = 'chase'; s.g.lastSeen = {x:0, y:0, z:12}; s.run(6); check('finds the way round a wall to the player', s.game.lives < GAME.LIVES); }
+  { const s = setup({at:[0, 0, 0.9], walls:[[-4, 0.35, 4, 0.6]], heading:Math.PI}); s.g.state = 'frozen'; s.g.timer = 0.1; s.run(0.3); check('no catch through a wall', s.game.lives === GAME.LIVES); }
+  return out;
+}

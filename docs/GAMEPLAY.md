@@ -46,3 +46,13 @@ Item checklist (中文 + English) bottom right, ticked when found. On touch scre
    made with Web Audio. No gore. Check the frame rate with `?bench`.
 
 The ghost and game rules stay separate from rendering, so they can move to the multiplayer server later.
+
+## Details the rules left open (how it is built now)
+- **A turn** is the ghost's change of running direction within 0.35 s, so dodging sideways close to it also makes it stop.
+- **Lost:** it runs to the last seen place at chase speed. If it sees the player on the way, the chase goes on without a new scream;
+  once it is searching or patrolling, a new sighting means a new scream.
+- **Catching** also works from behind, but not through walls, and not while the player is hidden in a bush.
+- **While immune** the player can still be seen and chased, just not caught.
+- In a chase the ghost can climb anything the player can jump onto (planters, counters), so there is no safe spot on top of things.
+- Step 1 only: the game starts on the 2F landing of the grand stairs, and the ghost ignores a player outside the 1F atrium.
+  The flashlight counts as always on until step 5.

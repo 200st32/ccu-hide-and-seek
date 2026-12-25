@@ -126,6 +126,13 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Approximations to revisit with Kai: room sizes (from the drawing's scale), 2F under the entrance hall (solid now), 演藝廳 wings (narrower than the real 8 m),
   4F extent (north + west only), real club names. No door leaves yet (openings only).
 
+## Ghost mode (single player, in progress) — rules + build steps in `docs/GAMEPLAY.md`
+- `web/ghost-game.js`: rules + ghost AI, no Three.js/DOM (will move to the server). All numbers in its `GAME` block. It asks a `world` object
+  (`inArea, sees, bushAt, move, walkable`) about the building; `sac.html` builds that (`ghostWorld`) on top of the player's colliders.
+- `web/ghost-tests.js`: rule tests on an empty field; run by `?test` (also works in Node). `runGhostTests` in `sac.html` tests the real building.
+- `sac.html` "GHOST MODE" section: model, HUD, session (`startGhost`, `updateGhost`). `?ghost` starts it directly, `?ghostdebug` shows state, cone, path, waypoints.
+- Done: step 1 (one ghost, 1F atrium only).
+
 ## Roadmap after that
 0. Polish 活動中心 from Kai's feedback (more photos of 1F offices / 4F / 演藝廳 would help); campus around it as scenery.
 1. Multiplayer: Node + Colyseus server, lobby with room codes, players see each other.
