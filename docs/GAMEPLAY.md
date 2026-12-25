@@ -69,7 +69,8 @@ Ghosts don't stack: when patrolling, they pick different areas.
   pale walls stay darker than they were in the first night version.
 - **Outdoors and in the atrium** moonlight stays a little brighter: enough to find the way, not to spot items.
 - The few working lamps are small islands of light. The ghosts' eyes are visible in the dark from far away.
-- **Light on:** the beam clearly beats the darkness, with some soft bounce light around the spot it hits.
+- **Light on:** the beam clearly beats the darkness, with some soft bounce light around the spot it hits. It fades gradually to almost nothing
+  at about 25 m. Nothing ends in a hard black edge, with the light on or off.
 - **Brightness slider** on the start screen with a test image: "turn it down until the left symbol is barely visible". The setting is remembered.
 
 ## Student look (step 9)
