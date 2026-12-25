@@ -93,6 +93,8 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **New ghosts** appear at a random indoor place at least 40 m from the player, on another floor. All ghosts share the player's immunity; only the one that caught freezes.
 - **Cover:** solid furniture (counters, shelves, sofas, beds, planters) blocks the ghost's sight, standing or kneeling. Glass, railings and tables with
   open legs don't. Kneeling also works in explore mode.
+- **Student look:** T-shirt or hoodie and all colours are picked at random each time the page loads. The flashlight is only in the hand in ghost mode. The raised arm
+  follows the view up to about 60° to each side; the beam always goes where the camera looks.
 - **Batteries:** "full" means 99.5% or more, so a flashlight that has just been switched on doesn't use one up. They lie on the floor inside the building, never in
   doorways or on stairs. The 3 at the start follow the same distance and sight rules.
 - **Darkness:** items fade out beyond about 3 m with the light off and 13 m with it on, and no working lamp hangs near an item.

@@ -7,7 +7,8 @@
 | `anims.glb` | Universal Animation Library [Standard] — skeleton + Idle, Walk, Jog, Sprint, Jump (start/loop/land), Crouch clips | Quaternius — https://quaternius.itch.io/universal-animation-library |
 
 Rebuild with `python3 tools/pack_character.py <UBC folder> <UAL folder> web/models` (needs Pillow).
-Clothes (T-shirt, jeans, shoes) are not in the model: `sac.html` paints them on in the shader from the skin weights.
+The base bodies are reshaped when the game loads (`web/student.js`: slimmer, muscles smoothed). T-shirt, hoodie, jeans, sneakers, backpack and
+flashlight are original geometry made by the same file, not third-party models. No logos.
 
 ## Furniture — CC0 1.0, Poly Haven (https://polyhaven.com)
 

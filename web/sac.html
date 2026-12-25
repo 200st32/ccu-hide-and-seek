@@ -163,6 +163,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GAME, createGame, findPath } from './ghost-game.js';
 import * as snd from './ghost-sound.js';
+import { dress, randomLook, clipping } from './student.js';
 
 const Q = new URLSearchParams(location.search);
 const { runRuleTests } = Q.has('test') ? await import('./ghost-tests.js') : {};
@@ -2515,54 +2516,13 @@ player.obj.scale.setScalar(SC);
 scene.add(player.obj);
 
 // ---------- rigged student (CC0 Quaternius base character + animation library, packed by tools/pack_character.py) ----------
-// The free base mesh only comes in underwear, so clothes are painted on in the shader from the skin weights:
-// vertices driven by spine/clavicle/upper-arm bones → T-shirt, pelvis/thigh/calf → jeans, foot/ball → shoes.
-// Loads in the background; the box character above stays until it is ready (and is the fallback if loading fails).
-const SHIRT_C = [0x2b4c7e, 0xb23a48, 0x2e7d4f, 0xf2f2f2, 0x26282b, 0x1f8a8a, 0xe0b23a, 0x6a4c93, 0x4f6d8f];   // never skin-coloured
-const SHIRT = new THREE.Color(SHIRT_C[Math.floor(Math.random()*SHIRT_C.length)]),JEANS = new THREE.Color(0x2c3e5c), SHOES = new THREE.Color(0xc9c6c0), HAIR = new THREE.Color(0x1d1714);
-const CLOTH_PUFF = [0.03, 0.018, 0.02];   // metres the shirt / jeans / shoes stand off the body
-// The free base meshes are "superhero" builds. SLIM pulls each vertex toward its bones' axes (bind pose, before skinning)
-// by this fraction: thinner chest, arms and legs, so the student looks like an ordinary person. Bone axis = bone → BONE_END child.
-const SLIM = {spine_01:0.16, spine_02:0.2, spine_03:0.24, clavicle_l:0.3, clavicle_r:0.3, upperarm_l:0.34, upperarm_r:0.34, lowerarm_l:0.24, lowerarm_r:0.24,
-  neck_01:0.25, thigh_l:0.14, thigh_r:0.14, calf_l:0.12, calf_r:0.12};
-const BONE_END = {spine_01:'spine_02', spine_02:'spine_03', spine_03:'neck_01', neck_01:'Head', clavicle_l:'upperarm_l', clavicle_r:'upperarm_r',
-  upperarm_l:'lowerarm_l', upperarm_r:'lowerarm_r', lowerarm_l:'hand_l', lowerarm_r:'hand_r', thigh_l:'calf_l', thigh_r:'calf_r', calf_l:'foot_l', calf_r:'foot_r'};
-const SKIN_DETAIL = 0.45;                  // normal-map strength on bare skin (less sculpted muscle)
-const CLOTH_BONES = {shirt:/^(spine_0[123]|clavicle_[lr]|upperarm_[lr])$/, jeans:/^(pelvis|thigh_[lr]|calf_[lr])$/, shoes:/^(foot_[lr]|ball_[lr]|ball_leaf_[lr])$/};
+// student.js turns the base mesh into a student (slim body, clothes, backpack, flashlight). Loads in the background; the box character
+// above stays until it is ready (and is the fallback if loading fails).
+const HAIR = new THREE.Color(0x1d1714), CROUCH_CLIP_SPEED = 1.6;            // m/s of Crouch_Fwd_Loop at timeScale 1
+const KEEP_POS = /^(root|pelvis)\.position$/;   // position tracks of the other bones would undo the student's own proportions
 // clip speeds (m/s at timeScale 1) used to match the feet to the ground speed
 const LOCO = [['Idle_Loop', 0], ['Walk_Loop', 1.5], ['Jog_Fwd_Loop', 4.2], ['Sprint_Loop', 6.8]];
-const CROUCH_CLIP_SPEED = 1.6;            // m/s of Crouch_Fwd_Loop at timeScale 1
-function clothe(mesh){
-  const bones = mesh.skeleton.bones, cat = bones.map(b => new THREE.Vector3(+CLOTH_BONES.shirt.test(b.name), +CLOTH_BONES.jeans.test(b.name), +CLOTH_BONES.shoes.test(b.name)));
-  const m = mesh.material;
-  if (m.normalScale) m.normalScale.multiplyScalar(SKIN_DETAIL);
-  // bone axes in the mesh's own (bind) space: bindMatrixInverse · inverse(boneInverse) · origin
-  const idx = Object.fromEntries(bones.map((b, i) => [b.name, i]));
-  const bindPos = i => new THREE.Vector3().applyMatrix4(new THREE.Matrix4().copy(mesh.skeleton.boneInverses[i]).invert()).applyMatrix4(mesh.bindMatrixInverse);
-  const segA = bones.map((b, i) => bindPos(i)), segB = bones.map((b, i) => BONE_END[b.name] in idx ? bindPos(idx[BONE_END[b.name]]) : segA[i].clone());
-  const slimK = bones.map(b => SLIM[b.name] || 0);
-  m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, {boneCat:{value:cat}, segA:{value:segA}, segB:{value:segB}, slimK:{value:slimK}, cShirt:{value:SHIRT}, cJeans:{value:JEANS}, cShoes:{value:SHOES}});
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 boneCat[${cat.length}], segA[${cat.length}], segB[${cat.length}];\nuniform float slimK[${cat.length}];\nvarying vec3 vCloth;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-  { vec3 slimD = vec3(0.0);
-    for (int k = 0; k < 4; k++){ int b = int(skinIndex[k]); vec3 a = segA[b], ab = segB[b] - a;
-      float t = clamp(dot(transformed - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
-      slimD += skinWeight[k] * slimK[b] * (a + ab*t - transformed); }
-    transformed += slimD; }
-  vCloth = skinWeight.x*boneCat[int(skinIndex.x)] + skinWeight.y*boneCat[int(skinIndex.y)] + skinWeight.z*boneCat[int(skinIndex.z)] + skinWeight.w*boneCat[int(skinIndex.w)];
-  transformed += objectNormal * dot(smoothstep(vec3(0.3), vec3(0.7), vCloth), vec3(${CLOTH_PUFF.join(', ')}));   // cloth sits a little off the skin`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 cShirt, cJeans, cShoes;\nvarying vec3 vCloth;`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-  vec3 cw = smoothstep(vec3(0.42), vec3(0.58), vCloth); float cm = clamp(cw.x + cw.y + cw.z, 0.0, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, cShirt*cw.x + cJeans*cw.y + cShoes*cw.z, cm);`)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  vec3 nCloth = normal;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(mix(normal, nCloth, cm*0.75));')     // fabric hides the muscle detail
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.92, cm);');
-  };
-}
+const charLook = randomLook();                                          // clothes and colours: new every time the page loads
 let gltfLoader = null, animsP = null, loadTok = 0;
 async function getLoader(){ if (!gltfLoader){ const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js'); gltfLoader = new GLTFLoader(); } return gltfLoader; }
 async function loadFurniture(){
@@ -2586,19 +2546,19 @@ loadFurniture().catch(e => console.warn('furniture models not loaded:', e));
 async function loadStudent(sex){
   const tok = ++loadTok;
   await getLoader();
-  animsP ??= gltfLoader.loadAsync('models/anims.glb');
+  animsP ??= gltfLoader.loadAsync('models/anims.glb').then(g => { for (const c of g.animations) c.tracks = c.tracks.filter(t => !t.name.endsWith('.position') || KEEP_POS.test(t.name)); return g; });
   const [body, hair, anims] = await Promise.all([gltfLoader.loadAsync(`models/student_${sex}.glb`), gltfLoader.loadAsync(`models/hair_${sex}.glb`), animsP]);
   if (tok !== loadTok) return;                                    // the player picked the other one meanwhile
   const root = body.scene, bonesByName = {};
   root.traverse(o => { if (o.isBone) bonesByName[o.name] = o; });
-  root.traverse(o => { if (o.isSkinnedMesh){ o.castShadow = true; o.frustumCulled = false; if (/Hair/.test(o.material.name)) o.material.color.copy(HAIR); else if (/Superhero/.test(o.material.name)) clothe(o); } });
+  root.traverse(o => { if (o.isSkinnedMesh){ o.castShadow = true; o.frustumCulled = false; if (/Hair/.test(o.material.name)) o.material.color.copy(HAIR); } });
   // hair has its own copy of the skeleton: rebind it to the body's bones
   hair.scene.traverse(o => { if (o.isSkinnedMesh){
     const sk = new THREE.Skeleton(o.skeleton.bones.map(b => bonesByName[b.name]), o.skeleton.boneInverses);
     const m = new THREE.SkinnedMesh(o.geometry, o.material); m.bind(sk, o.bindMatrix); m.castShadow = true; m.frustumCulled = false;
     m.material.color.copy(HAIR); root.add(m);
   } });
-  const box = new THREE.Box3().setFromObject(root), s = CHAR_H[sex] / (box.max.y - box.min.y);
+  const box = new THREE.Box3().setFromObject(root), outfit = dress(root, sex, charLook), s = CHAR_H[sex] / (box.max.y - box.min.y);
   root.scale.setScalar(s); root.position.y = -box.min.y * s;
   const mixer = new THREE.AnimationMixer(root), act = {};
   for (const c of anims.animations){ const a = act[c.name] = mixer.clipAction(c); a.play(); a.setEffectiveWeight(0); }
@@ -2606,7 +2566,7 @@ async function loadStudent(sex){
   for (const ch of [...player.obj.children]) player.obj.remove(ch);
   player.obj.scale.setScalar(1);
   player.obj.add(root);
-  player.rig = {mixer, act, land: 0, sex};
+  outfit.torch.visible = false; player.rig = {mixer, act, land: 0, sex, root, outfit, raise: 0};
 }
 // male / female: chosen on the start screen (remembered in this browser), ?char=m|f overrides
 let charSex = Q.get('char') || (() => { try { return localStorage.getItem('sacChar'); } catch { return null; } })() || 'm';
@@ -2635,7 +2595,10 @@ function animateRig(dt){
   A.Crouch_Idle_Loop.setEffectiveWeight(kn*(1 - cf)); A.Crouch_Fwd_Loop.setEffectiveWeight(kn*cf); A.Crouch_Fwd_Loop.timeScale = Math.max(0.5, v/CROUCH_CLIP_SPEED);
   A.Jump_Loop.setEffectiveWeight(air); A.Jump_Land.setEffectiveWeight(landW * (1 - air));
   r.mixer.update(dt);
+  const T = r.outfit.torch; T.visible = !!ghostGame;                                               // the flashlight belongs to ghost mode
+  if (T.visible){ r.raise += ((flash.on ? 1 : 0) - r.raise)*Math.min(1, dt*9); r.outfit.hold(r.raise, beamDir(), new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading))); }
 }
+const beamDir = () => { const pt = pitch*0.55 - 0.05; return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pt), -Math.sin(pt), -Math.cos(yaw)*Math.cos(pt)); };   // along the view, a little flatter than the camera
 const WALK = 4.5, SPRINT = 7.5, JUMP = 6.2, G = 21;     // m/s jog, m/s sprint, ~0.9 m jump
 const PREP = 0.09, LAND = 0.16;
 const BOUNDS = [-125, -75, 125, 110];
@@ -2999,11 +2962,14 @@ function updateNight(dt, t, near){
     s.p.intensity = s.l ? NIGHT.lamp[1]*s.l.v*s.fade : 0;
   }
   if ((night.buzz -= dt) <= 0){ night.buzz = 0.12; const l = want[0]; if (l?.bad && l.v > 0.5 && away(l) < 9 && Math.random() < 0.5) snd.sound('buzz', soundPlace(l.x, l.y - 1.6, l.z)); }
-  // flashlight: from the chest along the view, a little flatter than the camera; it stutters when the ghost is close
-  const s = flash.spot, pt = pitch*0.55 - 0.05, fx = -Math.sin(yaw), fz = -Math.cos(yaw), bad = near < 9 && hash(Math.floor(t*17)) < 0.22;
-  s.position.set(p.x + fx*0.35, p.y + 1.55 - GAME.KNEEL_LIGHT*player.kneelT, p.z + fz*0.35); s.target.position.set(s.position.x + fx*8*Math.cos(pt), s.position.y - 8*Math.sin(pt), s.position.z + fz*8*Math.cos(pt));
+  // the beam starts at the flashlight in the hand (at the chest for the box character, or when the hand is inside a wall); it stutters when the ghost is close
+  const s = flash.spot, dir = beamDir(), fx = -Math.sin(yaw), fz = -Math.cos(yaw), fit = player.rig?.outfit, bad = near < 9 && hash(Math.floor(t*17)) < 0.22;
+  s.position.set(p.x + fx*0.35, p.y + 1.55 - GAME.KNEEL_LIGHT*player.kneelT, p.z + fz*0.35); 
+  if (fit && player.rig.raise > 0.5){ const q = fit.tip.getWorldPosition(new THREE.Vector3()); if (!solidAt(q.x, q.y, q.z)) s.position.copy(q); }
+  s.target.position.copy(s.position).addScaledVector(dir, 8);
   const left = ghostGame.battery/GAME.BATTERY_S/GAME.BATTERY_LOW, weak = left < 1 ? (GAME.BATTERY_DIM + (1 - GAME.BATTERY_DIM)*left)*(hash(Math.floor(t*13) + 7) < 0.16 + 0.2*(1 - left) ? 0.25 : 1) : 1;   // running low: dimmer, with drop-outs
   s.intensity = flash.on ? NIGHT.flash[1]*(bad ? 0.3 : 1)*weak : 0;
+  fit?.lens.material.color.setHex(0xfff3d6).multiplyScalar(0.12 + s.intensity/NIGHT.flash[1]*1.6);
 }
 const flashBtn = document.getElementById('flashBtn');
 function setFlash(on){ flash.on = on; flashBtn.classList.toggle('on', on); flashBtn.setAttribute('aria-pressed', on); }
@@ -3401,7 +3367,7 @@ if (Q.has('shot')){
 
 // ---------- self-test: ?test walks scripted routes through the building and reports where each ends ----------
 function helixPath(cx, cz, r, exit, turns){ const p = []; for (let s = 0.3; s <= turns*TAU + 1e-6; s += 0.3) p.push([cx + r*Math.cos(exit + s), cz + r*Math.sin(exit + s)]); return p; }
-const part = n => !Q.get('test') || Q.get('test').split(',').includes(n);   // ?test = everything; ?test=routes,rules,items,patrol,spread,chase = only those
+const part = n => !Q.get('test') || Q.get('test').split(',').includes(n);   // ?test = everything; ?test=routes,rules,items,patrol,spread,chase,look = only those
 function runGhostTests(out){                       // rule tests on an empty field, then the ghost in the real atrium
   const add = (name, ok, info = '') => out.push(`${ok ? 'PASS' : 'FAIL'}  Ghost: ${name}  ${info}`), DT = 1/60;
   if (part('rules')) for (const [ok, name, info] of runRuleTests()) add(name, ok, info);
@@ -3574,11 +3540,24 @@ function runTests(){
     player.pos.set(0, 0, 0); player.onGround = true; yaw = 0; setKneelT(true); keys.KeyW = true; run(1); const sp = run(1); keys.ShiftLeft = true; run(0.1); const up1 = !player.kneel; keys.ShiftLeft = false;
     setKneelT(true); keys.Space = true; let top = 0; for (let i = 0; i < 40; i++){ move(1/60); top = Math.max(top, player.pos.y); } const up2 = !player.kneel; keys.Space = false; keys.KeyW = false; run(0.5);
     out.push(`${Math.abs(sp - GAME.KNEEL_SPEED) < 0.05 && up1 && up2 && top < 0.05 ? 'PASS' : 'FAIL'}  Kneeling: 2 m/s, Shift and Space stand up without a jump  → ${sp.toFixed(2)} m/s, height ${top.toFixed(2)} m`); }
-  const el = document.getElementById('testout');
-  el.textContent = out.join('\n') + `\n\ncolliders: ${cols.length}  triangles: ${TRIS}`;
-  el.style.display = 'block';
-  console.log(el.textContent);
+  const show = () => { const el = document.getElementById('testout'); el.textContent = out.join('\n') + `\n\ncolliders: ${cols.length}  triangles: ${TRIS}`; el.style.display = 'block'; console.log(el.textContent); };
   player.pos.set(...SPAWN);
+  if (part('look')) testLook(out).catch(e => out.push('FAIL  Student: ' + e.message)).finally(show); else show();
+}
+// both characters, every clip, light on and off: nothing may cut through the backpack or the body
+async function testLook(out){
+  await getLoader(); const an = await gltfLoader.loadAsync('models/anims.glb'); for (const c of an.animations) c.tracks = c.tracks.filter(t => !t.name.endsWith('.position') || KEEP_POS.test(t.name));
+  for (const sex of ['m', 'f']) for (const hoodie of [false, true]){
+    const root = (await gltfLoader.loadAsync(`models/student_${sex}.glb`)).scene, t0 = performance.now(), d = dress(root, sex, {...randomLook(), hoodie}), ms = performance.now() - t0, holder = new THREE.Group(), fwd = new THREE.Vector3(0, 0, 1), worst = {arms:[0], back:[0], torch:[0]}; holder.add(root);
+    const mixer = new THREE.AnimationMixer(root); let aimOff = 0;
+    for (const c of an.animations){ mixer.stopAllAction(); const act = mixer.clipAction(c); act.reset().play();
+      for (let k = 0; k < 6; k++) for (const raise of [0, 1]) for (const beam of raise ? [[0, -.12, 1], [0, .5, .85], [0, -.7, .7], [.6, -.1, .8], [-.6, -.1, .8]] : [[0, 0, 1]]){
+        mixer.setTime(c.duration*k/6); const dir = new THREE.Vector3(...beam).normalize(); d.hold(raise, dir, fwd); root.updateMatrixWorld(true); const r = clipping(d);
+        for (const n in worst) if (r[n] > worst[n][0]) worst[n] = [r[n], `${c.name} ${k}/6 ${raise ? 'light on, beam ' + beam : 'light off'}`];
+        if (raise && Math.abs(beam[0]) < 0.1){ const a = d.torch.getWorldPosition(new THREE.Vector3()), b = d.tip.getWorldPosition(new THREE.Vector3()); aimOff = Math.max(aimOff, b.sub(a).normalize().angleTo(dir)*180/Math.PI); } } }
+    const ok = worst.arms[0] < 0.02 && worst.back[0] < 0.025 && worst.torch[0] < 0.01 && aimOff < 3;
+    out.push(`${ok ? 'PASS' : 'FAIL'}  Student ${sex} ${hoodie ? 'hoodie' : 'T-shirt'}: nothing cuts through backpack or body, the flashlight points along the beam  → ` + Object.entries(worst).map(([n, [v, w]]) => `${n} ${(v*100).toFixed(1)} cm${v > 0.01 ? ' (' + w + ')' : ''}`).join(', ') + `, aim off by ${aimOff.toFixed(1)}°, built in ${ms.toFixed(0)} ms`);
+  }
 }
 if (Q.has('test')) runTests();
 

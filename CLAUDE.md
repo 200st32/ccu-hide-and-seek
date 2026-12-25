@@ -86,11 +86,14 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Restrooms (`restroom(f)`, `WC`) on every floor right across corridor 2 from the square stair: shallow open entrance (water
   dispenser), 男 doorway on the left (west), 女 on the right; cubicles with doors (`addDoor(..., {open:true, color})`, E toggles),
   urinals, sinks + mirror.
-- Player model: rigged CC0 Quaternius character, male or female (start-screen choice, remembered in localStorage, `?char=m|f`),
-  drawn at `CHAR_SCALE` = 1.2× real size and slimmed in the vertex shader (`SLIM`: vertices pulled toward bone axes) (visual only: collision stays person-sized), (`web/models/`, packed by `tools/pack_character.py`, credits in `CREDITS.md`),
-  loaded in the background by GLTFLoader (the box character is the fallback, e.g. under `file://` or `?boxman`). Clothes are
-  painted in `onBeforeCompile` from skin weights (WebGL path only; `?gpu` shows the bare base mesh). Animation: idle/walk/jog/sprint
-  blended by ground speed (`LOCO` clip speeds), jump loop in the air, landing pose. `?shot=…,dist,turn` rotates the character.
+- Player model: rigged CC0 Quaternius character, male or female (start-screen choice, remembered in localStorage, `?char=m|f`), drawn at `CHAR_SCALE` = 1.2× real size
+  (visual only: collision stays person-sized), files in `web/models/` packed by `tools/pack_character.py`, credits in `CREDITS.md`. The box character is the fallback (`?boxman`).
+  - `web/student.js` `dress(root, sex, look)` reshapes the base mesh at load (~70 ms): slims it, smooths the muscles, cuts T-shirt / hoodie / jeans from the smoothed shape
+    (real skinned geometry, so `?gpu` shows clothes too), lofts sneakers, adds backpack + straps + flashlight. `randomLook()` picks clothes and colours.
+  - `outfit.hold(raise, beam, fwd)` runs after the animation mixer: closes the right fist and lifts the arm so that the flashlight points along the beam.
+  - Position tracks of all bones except root / pelvis are removed from the clips (`KEEP_POS`), otherwise they undo the narrower shoulders.
+  - `?test=look` poses both sexes in every clip and measures whether arms, back or flashlight cut into each other (`clipping`).
+  - Animation: idle/walk/jog/sprint blended by ground speed (`LOCO` clip speeds), crouch clips, jump loop in the air, landing pose. `?shot=…,dist,turn` rotates the character.
 - Collision: every solid is a vertical prism (polygon + holes, y0..y1 or y0..top(x,z) for ramps); player = cylinder
   (R 0.35, HEAD 1.8, STEP 0.5) with push-out, ground snapping, ceilings; helix colliders available (unused now); uniform grid.
   Stairs are drawn as steps but walked as smooth ramps. Camera ray-marches the same colliders.
@@ -126,7 +129,7 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Approximations to revisit with Kai: room sizes (from the drawing's scale), 2F under the entrance hall (solid now), 演藝廳 wings (narrower than the real 8 m),
   4F extent (north + west only), real club names. No door leaves yet (openings only).
 
-## Ghost mode (single player, steps 1–5 done) — rules + build steps in `docs/GAMEPLAY.md`
+## Ghost mode (single player, steps 1–9 done) — rules + build steps in `docs/GAMEPLAY.md`
 - `web/ghost-game.js`: rules + ghost AI, no Three.js/DOM (will move to the server). All numbers in its `GAME` block. It asks a `world` object
   (`inArea, sees, bushAt, move, walkable, doorAhead …`) about the building; `sac.html` builds that (`ghostWorld`) on top of the player's colliders.
 - `web/ghost-tests.js`: rule tests on an empty field; run by `?test` (also works in Node). `runGhostTests` in `sac.html` tests the real building.
@@ -137,12 +140,13 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - `web/ghost-sound.js`: every sound made with Web Audio (no files). `soundPlace(x, y, z)` gives pan / volume / muffling.
 - Night (`NIGHT` constants, `setNight`, `updateNight`): only in ghost mode, explore stays daytime. One shadowless SpotLight (flashlight) + 3 PointLights that move to the
   nearest still-working ceiling lamps (`LAMPS`). New lights = new shaders: `beginGhost` compiles them behind a "Loading" label. Unlit materials must be added to `NIGHT_DIM`.
+- New student models vs. the old ones (3 ghosts, uncapped, 1280×760, atrium close-up): ~990 → ~920 fps. Screenshots in `docs/screenshots/`.
 - `?ghost&bench=…` spawns all 3 ghosts; `?countdown=20` shortens the countdown. Night scene, RTX 4060 Ti: 200 fps with vsync (200 Hz); uncapped (measured with two ghosts) ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
 - Colliders have `cam` (stops the camera) and `see` (stops the ghost's sight: solid furniture yes, glass / railings no); `solid()` sets `see` from the material.
 - Kneeling: `player.kneel` / `kneelT` (blend 0..1), numbers `KNEEL_*` in `GAME`; works in explore mode too.
 - Battery rules are in `ghost-game.js` (`BATTERY_*`, `power`, `placeBattery`); batteries lie on waypoints with a `floor` number (grid waypoints, not doorways / stairs).
   `ITEM_SEEN` = how far items show with the light off / on; `NIGHT.itemDark` keeps working lamps away from items.
-- `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `spread`, `chase` (comma-separated; plain `?test` = all).
+- `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `spread`, `chase`, `look` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that
 0. Polish 活動中心 from Kai's feedback (more photos of 1F offices / 4F / 演藝廳 would help); campus around it as scenery.
