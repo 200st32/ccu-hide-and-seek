@@ -9,7 +9,8 @@
 //   exitSide(x, y, z)          'in' just inside the exit doorway, 'out' just outside it, else null
 //   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
-// The player is {x, y, z, light, kneel, look, pick}: look = heading of the view, pick = id of the thing to pick up now (from game.target).
+// The player is {x, y, z, light, kneel, look, pick}: look = heading of the view, pick = id of the thing to pick up now (from game.target),
+// view = {x, y, z, dx, dy, dz}: the camera and its direction (unit vector), so that the thing nearest the screen centre is chosen.
 
 export const GAME = {
   LIVES: 3,
@@ -50,6 +51,8 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const flat = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
 const dirTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 const copy = p => ({x:p.x, y:p.y, z:p.z});
+// angle between the view direction and the line from the camera to p
+export const offCentre = (v, p) => { const x = p.x - v.x, y = p.y - v.y, z = p.z - v.z; return Math.acos(Math.max(-1, Math.min(1, (x*v.dx + y*v.dy + z*v.dz)/(Math.hypot(x, y, z) || 1)))); };
 const dist3 = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
 
 // ---------- waypoint graph ----------
@@ -238,13 +241,14 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     }
     game.respawn = game.respawn.map(t => t - dt).filter(t => t > 0 || !placeBattery(pl));   // no good place right now: try again next time
   }
-  // The item or battery the player can pick up now: close enough, roughly in view, no wall between. The one nearest the middle of the view
+  // The item or battery the player can pick up now: close enough, roughly in view, no wall between. The one nearest the screen centre
   // wins; a battery the full flashlight can't take ({full: true}) comes last.
   function target(pl){
     const full = game.battery >= GAME.BATTERY_FULL*GAME.BATTERY_S, eye = {x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}; let best = null;
     const look = (kind, id, p, full) => {
       const d = flat(pl, p); if (d > GAME.PICK_DIST || Math.abs(pl.y - p.y) > GAME.PICK_DY) return;
-      const angle = d < GAME.PICK_CLOSE || pl.look == null ? 0 : Math.abs(wrap(dirTo(pl, p) - pl.look)); if (angle > GAME.PICK_ANGLE_DEG*DEG) return;
+      const side = d < GAME.PICK_CLOSE || pl.look == null ? 0 : Math.abs(wrap(dirTo(pl, p) - pl.look)); if (side > GAME.PICK_ANGLE_DEG*DEG) return;
+      const angle = pl.view ? offCentre(pl.view, p) : side;
       if (best && (full - best.full || angle - best.angle || d - best.d) >= 0) return;
       if (world.reaches(eye, {x:p.x, y:p.y + 0.15, z:p.z})) best = {kind, id, full, angle, d};
     };

@@ -69,6 +69,9 @@ export function runRuleTests(){
     check('pick-up button: within 1.6 m, not through a wall', log.filter(e => e.type === 'item').length === 5 && log.filter(e => e.type === 'allfound').length === 1 && !log.some(e => e.type === 'early'));
     check('pick-up button: only when looking at it (45° yes, 55° no)', !log.some(e => e.type === 'angle')); check('nothing is picked up by itself', !log.some(e => e.type === 'auto'));
     walk(38, 0) ; const fast = game.status; check('all 5 items + out through the exit = win', fast === 'won' && log.at(-1).type === 'won'); }
+  { const s = setup({at:[0, 0, 5]}); s.game.items = [{id:'table', spot:{x:0.3, y:0.8, z:6}, found:false}, {id:'floor', spot:{x:0.3, y:0, z:6}, found:false}, {id:'left', spot:{x:-0.6, y:0.8, z:6}, found:false}];
+    const see = (x, y, z) => { const v = {x:0.5, y:1.8, z:2}, l = Math.hypot(x - v.x, y - v.y, z - v.z); return s.game.target({...s.pl, look:0, view:{...v, dx:(x - v.x)/l, dy:(y - v.y)/l, dz:(z - v.z)/l}})?.id; };
+    check('pick-up follows the screen centre (left / table / floor below it)', see(-0.6, 0.8, 6) === 'left' && see(0.3, 0.8, 6) === 'table' && see(0.3, 0, 6) === 'floor', [see(-0.6, 0.8, 6), see(0.3, 0.8, 6), see(0.3, 0, 6)].join(' ')); }
   { const s = setup({at:[0, 0, 5]}); s.game.items = [{id:'a', spot:{x:0, y:0.8, z:5}, found:false}]; s.log.push(...take(s.game, s.pl)); s.run(3); check('caught: collected items are kept', s.game.lives < GAME.LIVES && s.game.items[0].found); }
   { const world = fieldWorld([[-1, -40, 1, 40]]), nodes = []; for (const y of [0, 4, 8, 12]) for (let x = -35; x <= 35; x += 5) for (let z = -35; z <= 35; z += 5) if (Math.abs(x) > 2) nodes.push({x, y, z, floor:y/4});
     let s = 11; const pl = {x:-30, y:0, z:0, light:true}, game = createGame({world, nav:{nodes, links:nodes.map(() => [])}, player:pl, rng:() => (s = s*16807 % 2147483647)/2147483647}), log = []; let T = 0;

@@ -14,7 +14,7 @@ Each item randomly picks 1 of its 2 spots per game. No two club rooms have the s
 - If similar things are nearby, the real item has a clear difference (a red strap, a name label).
 - **Picking up:** no automatic pick-up. Within 1.6 m, looking roughly at it and with no wall between, a button shows "E 撿起 學生證 Pick up
   Student ID" (tap it on touch screens). A short sound plays. It also works while kneeling.
-- If a door and an item are both in reach, E uses the one the player is looking at.
+- If several things are in reach (items, batteries, doors), E uses the one nearest the screen centre.
 
 | Item | Spot A | Spot B |
 |---|---|---|
@@ -26,6 +26,10 @@ Each item randomly picks 1 of its 2 spots per game. No two club rooms have the s
 
 ## Player
 Speed and stamina are the same as in explore mode (jog 4.5 m/s, sprint 7.5 m/s).
+
+## Camera
+In ghost mode the camera looks over the right shoulder (0.5 m to the side), so that the character doesn't cover the middle of the beam. It moves
+back in where a wall is in the way and never goes into one. Explore mode keeps the camera straight behind.
 
 ## Ghost
 - Patrols at 3 m/s, chases at 8.25 m/s, never tires. Uses stairs and doors, can't pass through walls.
