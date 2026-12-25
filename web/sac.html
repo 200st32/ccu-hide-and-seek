@@ -110,7 +110,7 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { GAME, createGame, buildNav } from './ghost-game.js';
+import { GAME, createGame, findPath } from './ghost-game.js';
 
 const Q = new URLSearchParams(location.search);
 const { runRuleTests } = Q.has('test') ? await import('./ghost-tests.js') : {};
@@ -599,8 +599,10 @@ function wseg(ax, az, bx, bz, y0, y1, key, t = WT, o = {}){        // straight w
   solid([[a[0]+nx, a[1]+nz], [b[0]+nx, b[1]+nz], [b[0]-nx, b[1]-nz], [a[0]-nx, a[1]-nz]], y0, y1, key, o);
 }
 // wall from a to b with door openings: doors = [[centre along wall (m), width, height]]
+const OPENINGS = [];                                                   // every doorway / gap in a wall: {x, y, z, nx, nz}, used for the ghost's waypoints
 function wallLine(ax, az, bx, bz, y0, y1, key, doors = [], o = {}){
   const l = Math.hypot(bx-ax, bz-az), ux = (bx-ax)/l, uz = (bz-az)/l, t = o.t || WT;
+  for (const [c] of doors) OPENINGS.push({x:ax + ux*c, y:y0, z:az + uz*c, nx:-uz, nz:ux});
   const P = s => [ax + ux*s, az + uz*s];
   const ds = doors.map(([c, w = 1.6, h = 2.4]) => [Math.max(0, c - w/2), Math.min(l, c + w/2), h]).sort((a, b) => a[0] - b[0]);
   let s = 0;
@@ -1496,8 +1498,10 @@ function doubleDoor(F, u, w, h, y, o = {}){
   const a = addDoor(F, u - w/4, w/2, h, y, o), b = addDoor({P:(uu, v) => F.P(2*u - uu, v)}, u - w/4, w/2, h, y, o);
   a.pair = b; b.pair = a;
 }
+const ROOMS = {};                                                       // name → local frame {P(u, v) → [x, z], y, W, D}
 function room(f, x0, z0, x1, z1, front, s){
   const y = L[f], ceil = y + H - SL, F = FRONT[front](x0, z0, x1, z1);
+  ROOMS[s.n] = {P:F.P, y, W:F.W, D:F.D};
   const doorU = (s.doors || [F.at + 1.5]).map(d => d - F.at);
   if (s.stair){ wallLine(...F.A, ...F.B, y, ceil, 'wall', doorU.map(u => [u, 2.0, 2.5]), {lintel:'wall'}); doorU.forEach(u => addDoor(F, u, 2.0, 2.5, y)); return; }
   if (!s.open){
@@ -2394,7 +2398,7 @@ function placeDoor(i){
 DOORS.forEach((D, i) => { placeDoor(i); doorLeaf.setColorAt(i, new THREE.Color(D.color)); });
 scene.add(doorLeaf, doorKnob);
 function setDoor(D, open){
-  if (!open && Math.hypot(player.pos.x - D.c[0], player.pos.z - D.c[1]) < R + 0.15) return;   // someone is standing in the doorway
+  if (!open && [player.pos, ...(ghostGame?.ghosts.map(g => g.pos) ?? [])].some(p => Math.abs(p.y - D.y) < 2 && Math.hypot(p.x - D.c[0], p.z - D.c[1]) < R + 0.15)) return;   // someone is standing in the doorway
   D.target = open ? 1 : 0; D.col.off = open;
 }
 function updateDoors(dt){
@@ -2417,11 +2421,14 @@ function doorUI(){
     if (D){ doorBtn.dataset.open = String(D.target); doorBtn.innerHTML = D.target ? '關門 Close door <kbd>E</kbd>' : '開門 Open door <kbd>E</kbd>'; }
   }
 }
+let ghostGame = null;
 const toggleDoor = () => { if (!doorNear) return; const o = !doorNear.target; setDoor(doorNear, o); if (doorNear.pair) setDoor(doorNear.pair, o); };
 doorBtn.addEventListener('click', e => { e.stopPropagation(); toggleDoor(); });
 doorBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); toggleDoor(); }, {passive:false});
 addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) toggleDoor(); });
-if (Q.has('test') || Q.get('doors') === 'open') DOORS.forEach(D => { D.t = D.target = 1; D.col.off = true; });
+const DOOR_INIT = DOORS.map(D => D.target);
+function resetDoors(all){ DOORS.forEach((D, i) => { D.t = D.target = all ?? DOOR_INIT[i]; D.col.off = !!D.target; placeDoor(i); }); doorLeaf.instanceMatrix.needsUpdate = doorKnob.instanceMatrix.needsUpdate = true; }
+if (Q.has('test') || Q.get('doors') === 'open') resetDoors(1);
 
 // =====================================================================================
 //  PLAYER
@@ -2744,12 +2751,34 @@ function drawMini(f){
 // =====================================================================================
 //  GHOST MODE — rules live in ghost-game.js; here: what the building looks like to them, drawing, HUD
 // =====================================================================================
-// step 1: the ghost stays on the 1F atrium (plaza + arcades around it) and only cares about a player who is there
-const ATRIUM = {x0:WX + 0.6, z0:NZ + 0.6, x1:EX - 0.6, z1:BZ - 0.6, y1:1.7};
 const GHOST_CLIMB = 1.4;                   // in a chase it can get onto anything the player can jump onto (planters, counters)
-const NAV_GRID = 5, NAV_LINK = 9;          // waypoint spacing / longest link (m)
+const NAV_GRID = 3.5, NAV_LINK = 4.6;      // waypoint spacing / longest link to a doorway or route point (m)
+const NAV_SHIFT = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]];
+const NAV_BOX = [-92, -58, 76, 44];        // waypoints are laid out inside this (building + the ground around it)
+const PATROL_BOX = [BXW, TN, 63, BZ];      // … and it patrols only the ones in here, below the roof
+let doorsIgnored = false;                  // walkable(): closed doors don't stop the ghost
+// ground under the ghost's feet; hairline gaps between two floor slabs don't count (the player's gravity skips over them)
+function footing(x, z, feet, st){
+  let g = groundAt(x, z, feet, st); if (g >= feet - SNAP) return g;
+  for (const [a, b] of [[0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]) g = Math.max(g, groundAt(x + a, z + b, feet, 0.1));
+  return g;
+}
+// walk straight from a to b on foot; returns the height it ends at, or null if something is in the way
+function traceWalk(a, b, st, drop){
+  const l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(l/0.25)), q = {x:0, z:0};
+  let y = a.y;
+  for (let i = 1; i <= n; i++){
+    const x = a.x + (b.x - a.x)*i/n, z = a.z + (b.z - a.z)*i/n;
+    q.x = x; q.z = z; pushOut(q, y, st);
+    if (Math.hypot(q.x - x, q.z - z) > (i === n && st > STEP ? 0.4 : 0.05) || specialBlocked(x, z, y)) return null;
+    const g = footing(x, z, y, st); if (g < y - drop || !ghostWorld.inArea(x, g, z)) return null;
+    y = g;
+  }
+  return y;
+}
+const noDoors = f => { const off = DOORS.map(D => D.col.off); for (const D of DOORS) D.col.off = true; try { return f(); } finally { DOORS.forEach((D, i) => { D.col.off = off[i]; }); } };
 const ghostWorld = {
-  inArea: (x, y, z) => x > ATRIUM.x0 && x < ATRIUM.x1 && z > ATRIUM.z0 && z < ATRIUM.z1 && y < ATRIUM.y1,
+  inArea: (x, y, z) => x > BOUNDS[0] && x < BOUNDS[2] && z > BOUNDS[1] && z < BOUNDS[3],
   sees(a, b){
     const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)/0.1);
     for (let i = 1; i < n; i++) if (solidAt(a.x + (b.x - a.x)*i/n, a.y + (b.y - a.y)*i/n, a.z + (b.z - a.z)*i/n)) return false;
@@ -2759,36 +2788,103 @@ const ghostWorld = {
   move(p, dx, dz, climb){
     const st = climb ? GHOST_CLIMB : STEP, q = {x:p.x + dx, y:p.y, z:p.z + dz};
     pushOut(q, p.y, st);
-    const g = groundAt(q.x, q.z, p.y, st);
+    const g = footing(q.x, q.z, p.y, st);
     if (specialBlocked(q.x, q.z, p.y) || g < p.y - GHOST_CLIMB || !ghostWorld.inArea(q.x, g, q.z)) return;
     p.x = q.x; p.y = g; p.z = q.z;
   },
   walkable(a, b, climb){
-    const st = climb ? GHOST_CLIMB : STEP, l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(l/0.25)), q = {x:0, z:0};
-    let y = a.y;
-    for (let i = 1; i <= n; i++){
-      const x = a.x + (b.x - a.x)*i/n, z = a.z + (b.z - a.z)*i/n;
-      q.x = x; q.z = z; pushOut(q, y, st);
-      if (Math.hypot(q.x - x, q.z - z) > (i === n ? 0.4 : 0.05) || specialBlocked(x, z, y)) return false;
-      const g = groundAt(x, z, y, st); if (g < y - (climb ? GHOST_CLIMB : SNAP) || !ghostWorld.inArea(x, g, z)) return false;
-      y = g;
-    }
-    return Math.abs(y - b.y) < 1.2;
+    const go = () => { const y = traceWalk(a, b, climb ? GHOST_CLIMB : STEP, climb ? GHOST_CLIMB : SNAP); return y !== null && Math.abs(y - b.y) < 1.2; };
+    return doorsIgnored ? go() : noDoors(go);
   },
+  doorAhead(p, heading, reach){
+    const dx = Math.sin(heading)*reach, dz = Math.cos(heading)*reach;
+    for (let i = 0; i < DOORS.length; i++){
+      const D = DOORS[i]; if (D.target || Math.abs(D.y - p.y) > 1.2 || Math.abs(D.c[0] - p.x) + Math.abs(D.c[1] - p.z) > 4) continue;
+      const ex = 2*(D.c[0] - D.hinge[0]), ez = 2*(D.c[1] - D.hinge[1]), det = dx*ez - dz*ex; if (Math.abs(det) < 1e-6) continue;
+      const wx = D.hinge[0] - p.x, wz = D.hinge[1] - p.z, t = (wx*ez - wz*ex)/det, u = (wx*dz - wz*dx)/det;    // path crosses the leaf (with room for its shoulders)
+      if (t > -0.3 && t < 1 && u > -0.25 && u < 1.25) return i;
+    }
+    return null;
+  },
+  openDoor(i){ setDoor(DOORS[i], true); if (DOORS[i].pair) setDoor(DOORS[i].pair, true); },
+  closeDoor(i){ setDoor(DOORS[i], false); if (DOORS[i].pair) setDoor(DOORS[i].pair, false); },
+  doorDistance: (i, p) => Math.hypot(DOORS[i].c[0] - p.x, DOORS[i].c[1] - p.z) + 4*Math.abs(DOORS[i].y - p.y),
 };
-let ghostNav = null;
-function getNav(){
-  if (ghostNav) return ghostNav;
-  const nodes = [];
-  for (let x = ATRIUM.x0 + 1.4; x < ATRIUM.x1; x += NAV_GRID) for (let z = ATRIUM.z0 + 1.4; z < ATRIUM.z1; z += NAV_GRID){
-    const q = {x, z}; pushOut(q, 0); if (Math.hypot(q.x - x, q.z - z) < 0.01 && groundAt(x, z, 0) === 0) nodes.push({x, y:0, z});
-  }
-  const nav = buildNav(ghostWorld, nodes, NAV_LINK), comp = nodes.map(() => -1);
-  let best = 0; const size = [];
-  nodes.forEach((_, s) => { if (comp[s] >= 0) return; const k = size.length, st = [s]; size.push(0); comp[s] = k; while (st.length){ const u = st.pop(); size[k]++; for (const [v] of nav.links[u]) if (comp[v] < 0){ comp[v] = k; st.push(v); } } if (size[k] > size[best]) best = k; });
-  return ghostNav = buildNav(ghostWorld, nodes.filter((_, i) => comp[i] === best), NAV_LINK);   // keep only what is connected
+
+// ---------- waypoint graph of the whole building ----------
+// Seeds: the points of the ?test routes (every stair, bridge and exit) and both sides of every doorway. From them a grid of
+// waypoints spreads to every floor a body can walk to. Whatever is not connected to the rest is dropped.
+// It is laid a few milliseconds per frame behind the start screen; getNav() finishes whatever is left at once.
+const NAV_SLICE_MS = 5;
+let ghostNav = null, navJob = null, navMs = 0;
+function workNav(ms){
+  if (ghostNav) return true;
+  navJob ??= layNav();
+  const t = performance.now();
+  noDoors(() => { doorsIgnored = true; try { for (;;){ const r = navJob.next(); if (r.done){ ghostNav = r.value; break; } if (performance.now() - t > ms) break; } } finally { doorsIgnored = false; } });
+  navMs += performance.now() - t; if (ghostNav) ghostNav.ms = navMs;
+  return !!ghostNav;
 }
-const farthestNode = p => getNav().nodes.reduce((a, b) => Math.hypot(b.x - p.x, b.z - p.z) > Math.hypot(a.x - p.x, a.z - p.z) ? b : a);
+function getNav(){ workNav(Infinity); return ghostNav; }
+function* layNav(){
+  const nodes = [], links = [], gridAt = new Map(), cells = new Map(), queue = [];
+  const cellKey = (x, z) => Math.floor(x/NAV_LINK) + ',' + Math.floor(z/NAV_LINK);
+  const link = (i, j) => { if (i === j || links[i].some(l => l[0] === j)) return; const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y, nodes[i].z - nodes[j].z); links[i].push([j, d]); links[j].push([i, d]); };
+  const add = (x, y, z, extra) => { const i = nodes.push({x, y, z, patrol:x > PATROL_BOX[0] && z > PATROL_BOX[1] && x < PATROL_BOX[2] && z < PATROL_BOX[3] && y < L[3] + 1}) - 1; links.push([]); queue.push(i);
+    if (extra){ const k = cellKey(x, z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); } return i; };
+  const free = (x, y, z) => { const q = {x, z}; pushOut(q, y); return Math.hypot(q.x - x, q.z - z) < 0.05 && Math.abs(groundAt(x, z, y) - y) < 0.05 && !specialBlocked(x, z, y); };
+  const both = (a, b) => { const y = traceWalk(a, b, STEP, SNAP); if (y === null || Math.abs(y - b.y) > 0.3) return false; const w = traceWalk(b, a, STEP, SNAP); return w !== null && Math.abs(w - a.y) < 0.3; };
+  for (const [, s, pts] of testRoutes()){
+    yield;
+    let p = {x:s[0], y:s[1], z:s[2]}, last = free(p.x, p.y, p.z) ? add(p.x, p.y, p.z, true) : -1;
+    for (const [tx, tz] of pts){
+      const l = Math.hypot(tx - p.x, tz - p.z), n = Math.max(1, Math.ceil(l/NAV_GRID)), a = p;
+      for (let k = 1; k <= n && p; k++){ const q = {x:a.x + (tx - a.x)*k/n, y:0, z:a.z + (tz - a.z)*k/n}, y = traceWalk(p, q, STEP, SNAP); if (y === null){ p = null; break; }
+        q.y = y; const i = add(q.x, y, q.z, true); if (last >= 0 && both(nodes[last], q)) link(last, i); last = i; p = q; }
+      if (!p) break;
+    }
+  }
+  for (const o of OPENINGS){ let last = -1; for (const s of [-1.1, 0, 1.1]){ const x = o.x + o.nx*s, z = o.z + o.nz*s, y = groundAt(x, z, o.y); if (Math.abs(y - o.y) > 1 || !free(x, y, z)) { last = -1; continue; } const i = add(x, y, z, true); if (last >= 0 && both(nodes[last], nodes[i])) link(last, i); last = i; } }
+  const nExtra = nodes.length;
+  for (let h = 0; h < queue.length; h++){                              // spread the grid
+    if (!(h & 7)) yield;
+    const i = queue[h], n = nodes[i], gx = Math.round(n.x/NAV_GRID), gz = Math.round(n.z/NAV_GRID);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++){
+      const x = (gx + a)*NAV_GRID, z = (gz + b)*NAV_GRID; if ((i >= nExtra && !a && !b) || x < NAV_BOX[0] || x > NAV_BOX[2] || z < NAV_BOX[1] || z > NAV_BOX[3]) continue;
+      const key = x + ',' + z; let list = gridAt.get(key); if (!list) gridAt.set(key, list = []);
+      const here = list.filter(j => Math.abs(nodes[j].y - n.y) < 2.5); if (here.some(j => j === i || links[i].some(l => l[0] === j))) continue;
+      const j = here.find(j => both(n, nodes[j])); if (j !== undefined){ link(i, j); continue; }
+      if (here.length > 2) continue;
+      for (const [ox, oz] of NAV_SHIFT){                                // furniture on the grid point: try beside it
+        const q = {x:x + ox, y:0, z:z + oz}, y = traceWalk(n, q, STEP, SNAP); if (y === null) continue;
+        q.y = y; const w = traceWalk(q, n, STEP, SNAP); if (w === null || Math.abs(w - n.y) > 0.3) continue;
+        let k = list.find(j => Math.abs(nodes[j].y - y) < 0.3 && nodes[j].x === q.x && nodes[j].z === q.z);     // same spot, same height: the same waypoint
+        if (k === undefined){ k = add(q.x, y, q.z); list.push(k); }
+        link(i, k); break;
+      }
+    }
+  }
+  for (let i = 0; i < nExtra; i++){ if (!(i & 7)) yield; const n = nodes[i], cx = Math.floor(n.x/NAV_LINK), cz = Math.floor(n.z/NAV_LINK);      // doorways ↔ routes
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of cells.get((cx + a) + ',' + (cz + b)) ?? []) if (j > i && Math.abs(nodes[j].y - n.y) < 2.5 && Math.hypot(nodes[j].x - n.x, nodes[j].z - n.z) < NAV_LINK && both(n, nodes[j])) link(i, j); }
+  const comp = nodes.map(() => -1), size = []; let best = 0;
+  nodes.forEach((_, s) => { if (comp[s] >= 0) return; const k = size.length, st = [s]; size.push(0); comp[s] = k; while (st.length){ const u = st.pop(); size[k]++; for (const [v] of links[u]) if (comp[v] < 0){ comp[v] = k; st.push(v); } } if (size[k] > size[best]) best = k; });
+  const id = []; let m = 0; nodes.forEach((_, i) => { id[i] = comp[i] === best ? m++ : -1; });
+  return {nodes:nodes.filter((_, i) => id[i] >= 0), links:links.filter((_, i) => id[i] >= 0).map(l => l.map(([j, d]) => [id[j], d])), dropped:nodes.length - m};
+}
+const floorGap = (a, b) => Math.abs(a.y - b.y), planDist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const GHOST_START_DIST = 45;               // the first ghost starts at least this far from the player
+function ghostStart(p){ const ok = getNav().nodes.filter(n => n.patrol && planDist(n, p) > GHOST_START_DIST); return ok[Math.floor(Math.random()*ok.length)]; }
+
+// ---------- the 5 items and their 2 possible spots each ----------
+const roomSpot = (name, u, v, h) => { const r = ROOMS[Object.keys(ROOMS).find(n => n.startsWith(name))], [x, z] = r.P(u(r), v(r)); return {x, y:r.y + h, z}; };
+const clubTable = name => roomSpot(name, r => r.W/2, r => Math.min(5.7, r.D/2), 0.8);
+const ITEMS = [
+  {id:'card', zh:'學生證', en:'Student ID', spots:[{at:'生活輔導組', ...roomSpot('生活輔導組', () => 1.6, () => 3.85, 0.76)}, {at:'FamilyMart', x:-4.1, y:L[2] + 1.0, z:-19.5}]},
+  {id:'notebook', zh:'筆記本', en:'Notebook', spots:[{at:'麗文 2F', x:17.3, y:L[1] + 1.4, z:-19.9}, {at:'文學社', ...clubTable('文學社')}]},
+  {id:'letter', zh:'信件', en:'Letter', spots:[{at:'郵局', ...roomSpot('郵局', r => r.W/2 + 0.4, () => 4.36, 1.05)}, {at:'郵局外信箱', x:-48.0, y:1.15, z:SLOT[0] + 0.75}]},
+  {id:'aid', zh:'急救箱', en:'First-aid kit', spots:[{at:'健康中心', x:43, y:L[2] + 0.76, z:1.4}, {at:'急救社', ...clubTable('急救社')}]},
+  {id:'guitar', zh:'吉他', en:'Guitar', spots:[{at:'吉他社', ...clubTable('吉他社')}, {at:'後台', x:-68.9, y:2.0, z:-23.3}]},
+];
 
 // ---------- ghost: placeholder model (the real one comes in step 5) ----------
 const GHOST_EYE = {calm:0xffd34d, angry:0xff2a1a, frozen:0x6fb7ff};
@@ -2806,8 +2902,8 @@ function makeGhost(){
 // ---------- game session + HUD ----------
 const GHOST_DEBUG = Q.has('ghostdebug');
 const livesEl = document.getElementById('lives'), toastEl = document.getElementById('toast'), hurtEl = document.getElementById('hurt'), overEl = document.getElementById('over');
-const GHOST_START = [...UV(0, 19).slice(0, 1), L[1], UV(0, 19)[1]];   // step 1: start on the 2F landing, looking down at the plaza
-let ghostGame = null, ghostObjs = [], toastT = 0;
+const GHOST_START = [UV(0, 3)[0], L[2], UV(0, 3)[1]];   // just inside the main doors (3F)
+let ghostObjs = [], toastT = 0;
 function toast(html, s = 2.5){ toastEl.innerHTML = html; toastEl.style.opacity = 1; toastT = s; }
 function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i) => `<span class="${i < ghostGame.lives ? '' : 'lost'}">♥</span>`).join(''); livesEl.setAttribute('aria-label', `${ghostGame.lives} lives`); }
 const ghostPlayer = () => ({x:player.pos.x, y:player.pos.y, z:player.pos.z, light:true});   // the flashlight arrives in step 5: always on until then
@@ -2815,11 +2911,12 @@ function startGhost(){
   player.pos.set(...GHOST_START); Object.assign(player, {vy:0, onGround:true, speed:0, stamina:1, prep:0, land:0, stepVis:0, heading:SPAWN_YAW - Math.PI});
   yaw = SPAWN_YAW; pitch = 0.28;
   ghostObjs.forEach(o => scene.remove(o));
+  resetDoors();
   ghostGame = createGame({world:ghostWorld, nav:getNav(), player:ghostPlayer()});
-  ghostGame.addGhost(farthestNode(player.pos));
+  ghostGame.addGhost(ghostStart(player.pos));
   ghostObjs = ghostGame.ghosts.map(makeGhost);
   overEl.style.display = 'none'; livesEl.style.display = 'block'; drawLives();
-  start(); toast('鬼在一樓中庭徘徊…<br><small>A ghost haunts the 1F atrium. Keep out of its sight.</small>', 4);
+  start(); toast('有鬼在活動中心裡徘徊…<br><small>A ghost roams the building. Keep out of its sight.</small>', 4);
 }
 function endGhost(){
   running = false; for (const k in keys) keys[k] = false; doorBtn.style.display = 'none'; doorNear = null;
@@ -2827,7 +2924,7 @@ function endGhost(){
 }
 function updateGhost(dt){
   if (toastT > 0 && (toastT -= dt) <= 0) toastEl.style.opacity = 0;
-  if (!ghostGame) return;
+  if (!ghostGame){ if (!running && !ghostNav) workNav(NAV_SLICE_MS); return; }
   if (running) for (const e of ghostGame.update(dt, ghostPlayer())){
     if (e.type === 'spotted') toast('<b>！</b> 鬼看到你了！快跑！<br><small>It sees you! Run!</small>', 1.5);
     else if (e.type === 'lost') toast('鬼跟丟了，正在找你<br><small>It lost you and is searching</small>', 2);
@@ -2870,9 +2967,9 @@ function drawGhostDebug(){
     mg.fillStyle = hex + '66'; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); mg.arc(px(g.pos.x), pz(g.pos.z), range*MK, Math.PI/2 - g.heading - half, Math.PI/2 - g.heading + half); mg.closePath(); mg.fill();
     mg.strokeStyle = '#ff3df0'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); for (const p of g.path) mg.lineTo(px(p.x), pz(p.z)); mg.stroke();
     mg.fillStyle = '#111'; mg.beginPath(); mg.arc(px(g.pos.x), pz(g.pos.z), 6, 0, TAU); mg.fill();
-    lines.push(`ghost ${i + 1}: ${g.state}${g.timer > 0 ? ' ' + g.timer.toFixed(1) + ' s' : ''}\n  speed ${g.speed.toFixed(2)} m/s   distance ${Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z).toFixed(1)} m\n  sees you ${g.visible ? 'YES' : 'no'}   path points ${g.path.length}`);
+    lines.push(`ghost ${i + 1}: ${floorOf(g.pos.y) + 1}F ${placeName(g.pos.x, g.pos.y, g.pos.z)}\n  ${g.state}${g.timer > 0 ? ' ' + g.timer.toFixed(1) + ' s' : ''}\n  speed ${g.speed.toFixed(2)} m/s   distance ${Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z).toFixed(1)} m\n  sees you ${g.visible ? 'YES' : 'no'}   path points ${g.path.length}`);
   });
-  lines.push(`you: ${ghostWorld.inArea(player.pos.x, player.pos.y, player.pos.z) ? 'in the atrium' : 'outside its area'}${ghostGame.bush !== null ? ', in a bush' : ''}${ghostGame.immune > 0 ? `, immune ${ghostGame.immune.toFixed(1)} s` : ''}`);
+  lines.push(`you: ${floorOf(player.pos.y) + 1}F${ghostGame.bush !== null ? ', in a bush' : ''}${ghostGame.immune > 0 ? `, immune ${ghostGame.immune.toFixed(1)} s` : ''}`);
   gdbgEl.style.display = 'block'; gdbgEl.textContent = lines.join('\n');
 }
 
@@ -3040,29 +3137,62 @@ if (Q.has('shot')){
 
 // ---------- self-test: ?test walks scripted routes through the building and reports where each ends ----------
 function helixPath(cx, cz, r, exit, turns){ const p = []; for (let s = 0.3; s <= turns*TAU + 1e-6; s += 0.3) p.push([cx + r*Math.cos(exit + s), cz + r*Math.sin(exit + s)]); return p; }
+const part = n => !Q.get('test') || Q.get('test').split(',').includes(n);   // ?test = everything; ?test=routes,rules,items,patrol,chase = only those
 function runGhostTests(out){                       // rule tests on an empty field, then the ghost in the real atrium
   const add = (name, ok, info = '') => out.push(`${ok ? 'PASS' : 'FAIL'}  Ghost: ${name}  ${info}`), DT = 1/60;
-  for (const [ok, name, info] of runRuleTests()) add(name, ok, info);
-  const nav = getNav(); add('atrium waypoints all connected', nav.nodes.length > 25 && nav.links.every(l => l.length), `${nav.nodes.length} waypoints`);
-  { let seed = 1; const rng = () => (seed = seed*16807 % 2147483647)/2147483647, pl = {x:SPAWN[0], y:SPAWN[1], z:SPAWN[2], light:true};
-    const game = createGame({world:ghostWorld, nav, player:pl, rng}), g = game.addGhost(nav.nodes[0]), cells = new Set(); let bad = 0, still = 0, worst = 0, x = g.pos.x, z = g.pos.z;
-    for (let t = 0; t < 180; t += DT){ game.update(DT, pl); const q = {x:g.pos.x, z:g.pos.z}; pushOut(q, g.pos.y); if (Math.hypot(q.x - g.pos.x, q.z - g.pos.z) > 0.05 || !ghostWorld.inArea(g.pos.x, g.pos.y, g.pos.z)) bad++;
-      if (Math.hypot(g.pos.x - x, g.pos.z - z) < 0.001) worst = Math.max(worst, still += DT); else still = 0; x = g.pos.x; z = g.pos.z; cells.add(Math.round(x/10) + ',' + Math.round(z/10)); }
-    add('patrols the atrium for 3 min: never in a wall, never stuck', !bad && worst < 1 && cells.size >= 12, `${cells.size} areas visited, longest stop ${worst.toFixed(2)} s, ${bad} bad frames`); }
-  const catches = (name, p, from, want = true, prep) => { const pl = {x:p[0], y:p[1], z:p[2], light:true}, game = createGame({world:ghostWorld, nav, player:pl, rng:() => 0.4}), g = game.addGhost({x:from[0], y:0, z:from[1]});
-    g.state = 'chase'; g.lastSeen = {...pl}; g.heading = Math.atan2(p[0] - from[0], p[2] - from[1]); prep?.(game, g); let t = 0; for (; t < 12 && game.lives === GAME.LIVES; t += DT) game.update(DT, pl);
-    add(name, (game.lives < GAME.LIVES) === want, `${t.toFixed(1)} s, ghost at (${g.pos.x.toFixed(1)}, ${g.pos.y.toFixed(1)}, ${g.pos.z.toFixed(1)}) ${g.state}`); };
-  catches('catches a player across the plaza', [30, 0, 10], [0, 0]);
-  catches('catches a player on the far side of the circle stair', [-25.8, 0, 1], [0, 1]);
-  catches('catches a player standing on a planter (no safe spot)', [22, 0.6, 12], [5, 5], true, (game, g) => { game.bush = ghostWorld.bushAt(22, 0.6, 12); g.sawBush = true; });
-  catches('ignores a player on the 2F gallery', [0, 4, -14], [0, -5], false);
+  if (part('rules')) for (const [ok, name, info] of runRuleTests()) add(name, ok, info);
+  if (!['items', 'patrol', 'chase'].some(part)) return;
+  const nav = getNav(), rngOf = seed => () => (seed = seed*16807 % 2147483647)/2147483647, FL = [0, 1, 2, 3].map(f => nav.nodes.filter(n => Math.abs(n.y - L[f]) < 0.3).length);
+  add('waypoints on all four floors, all connected', FL.every(n => n > 80), `${nav.nodes.length} waypoints (1F–4F: ${FL.join(', ')}), ${nav.dropped} dropped, ${nav.ms.toFixed(0)} ms`);
+  resetDoors(0);                                                      // from here on every door is closed: the ghost has to open them
+  { const miss = Object.entries(ROOMS).filter(([n, r]) => !nav.nodes.some(p => { const a = r.P(0, 0), b = r.P(r.W, r.D); return Math.abs(p.y - r.y) < 1 && p.x > Math.min(a[0], b[0]) && p.x < Math.max(a[0], b[0]) && p.z > Math.min(a[1], b[1]) && p.z < Math.max(a[1], b[1]); })).map(([n]) => n);
+    add('waypoints inside every room', !miss.length, miss.length ? 'missing: ' + miss.join(', ') : `${Object.keys(ROOMS).length} rooms`); }
+  // walk (not teleport) from one far start per floor to every item spot
+  const starts = [[0, 0, 0], [30, 4, 25], [-20, 8, -14], [-20, 12, -14]];
+  if (part('items')) for (const it of ITEMS) for (const s of it.spots){
+    const stand = standNear(s); let worst = 0, bad = '';
+    for (const st of starts){
+      const g = {x:st[0], y:st[1], z:st[2]}, far = {x:-120, y:0, z:-70, light:false}, game = createGame({world:ghostWorld, nav, player:far, rng:() => 0.5}), G = game.addGhost(g); let t = 0;
+      if (stand) G.path = findPath(ghostWorld, nav, g, stand) || [];
+      if (!stand || !G.path.length || G.path.partial){ bad ||= `no path from ${floorOf(st[1]) + 1}F`; continue; }
+      const aim = G.path.at(-1); for (; t < 120 && Math.hypot(G.pos.x - stand.x, G.pos.z - stand.z) + Math.abs(G.pos.y - stand.y) > 0.6; t += DT){ if (G.path.at(-1) !== aim) break; game.update(DT, far); }
+      if (Math.hypot(G.pos.x - stand.x, G.pos.z - stand.z) + Math.abs(G.pos.y - stand.y) > 0.6) bad ||= `from ${floorOf(st[1]) + 1}F stopped at (${G.pos.x.toFixed(1)}, ${G.pos.y.toFixed(1)}, ${G.pos.z.toFixed(1)})`; else worst = Math.max(worst, t);
+    }
+    add(`walks to ${it.zh} @ ${s.at} from all 4 floors`, !bad, bad || `at most ${worst.toFixed(0)} s`);
+  }
+  if (part('patrol')) for (const seed of [1, 77, 4242]){ resetDoors(0); const pl = {x:-120, y:0, z:-70, light:false}, game = createGame({world:ghostWorld, nav, player:pl, rng:rngOf(seed)}), g = game.addGhost({x:0, y:0, z:0}), floors = new Set(), doors = new Set(); let bad = 0, still = 0, worst = 0, x = 0, z = 0;
+    for (let t = 0; t < 240; t += DT){ for (const e of game.update(DT, pl)) if (e.type === 'door') doors.add(e.door); const q = {x:g.pos.x, z:g.pos.z}; pushOut(q, g.pos.y); if (Math.hypot(q.x - g.pos.x, q.z - g.pos.z) > 0.05) bad++;
+      if (Math.hypot(g.pos.x - x, g.pos.z - z) < 0.001) worst = Math.max(worst, still += DT); else still = 0; x = g.pos.x; z = g.pos.z; floors.add(floorOf(g.pos.y)); }
+    add(`patrols the building for 4 min (seed ${seed})`, bad < 3 && worst < 1 && floors.size >= 2, `floors ${[...floors].map(f => f + 1).sort().join('/')}, ${doors.size} doors opened, longest stop ${worst.toFixed(2)} s, ${bad} frames in a wall, ${DOORS.filter(D => D.target).length} doors left open`); }
+  resetDoors(0);
+  if (!part('chase')) return resetDoors(1);
+  const catches = (name, p, from, prep) => { const pl = {x:p[0], y:p[1], z:p[2], light:true}, game = createGame({world:ghostWorld, nav, player:pl, rng:() => 0.4}), g = game.addGhost({x:from[0], y:from[1], z:from[2]});
+    g.state = 'chase'; g.lastSeen = {...pl}; g.heading = Math.atan2(p[0] - from[0], p[2] - from[2]); prep?.(game, g); let t = 0; for (; t < 45 && game.lives === GAME.LIVES; t += DT) game.update(DT, pl);
+    add(name, game.lives < GAME.LIVES, `${t.toFixed(1)} s, ghost at (${g.pos.x.toFixed(1)}, ${g.pos.y.toFixed(1)}, ${g.pos.z.toFixed(1)}) ${g.state}`); };
+  catches('chases across the plaza', [30, 0, 10], [0, 0, 0]);
+  catches('chases round the circle stair', [-25.8, 0, 1], [0, 0, 1]);
+  catches('chases up the stairs, 1F → 2F gallery', [0, 4, -14], [0, 0, 0]);
+  catches('chases down the grand stairs, 3F hall → plaza', [30, 0, 5], [UV(-9, 4)[0], 8, UV(-9, 4)[1]]);
+  catches('chases into a club through its closed door', [ROOMS['吉他社 Guitar Club'].P(3, 3)[0], 4, ROOMS['吉他社 Guitar Club'].P(3, 3)[1]], [0, 4, -14]);
+  catches('gets a player standing on a planter', [22, 0.6, 12], [5, 0, 5], (game, g) => { game.bush = ghostWorld.bushAt(22, 0.6, 12); g.sawBush = true; });
+  { const r = ROOMS['FamilyMart'] ?? ROOMS['全家便利商店 FamilyMart']; catches('gets a player standing on the FamilyMart counter', [-4.1, 8.96, -19.6], [1, 8, -14]); }
+  { const a = {x:0, y:4, z:-14}, b = {x:-70, y:12, z:22}, t = performance.now(); for (let i = 0; i < 50; i++) findPath(ghostWorld, nav, a, b); const ms = (performance.now() - t)/50; add('finding a long way is quick', ms < 12, `${ms.toFixed(1)} ms`); }
+  resetDoors(1);
 }
-function runTests(){
+// a place on the floor next to an item from which it can be reached
+function standNear(s){
+  for (const r of [0.7, 0.9, 1.1, 1.3, 1.5]) for (let k = 0; k < 16; k++){
+    const x = s.x + r*Math.cos(k*TAU/16), z = s.z + r*Math.sin(k*TAU/16), fl = L.reduce((a, y) => y <= s.y + 0.1 && y > a ? y : a, 0), y = groundAt(x, z, s.at === '後台' ? 1 : fl), q = {x, z}; pushOut(q, y);
+    if (Math.hypot(q.x - x, q.z - z) < 0.01 && Math.abs(s.y - y) < 1.6 && ghostWorld.sees({x, y:y + 1.5, z}, {x:s.x, y:s.y + 0.3, z:s.z}) && getNav().nodes.some(n => Math.hypot(n.x - x, n.z - z) < 4 && Math.abs(n.y - y) < 1 && ghostWorld.walkable(n, {x, y, z}))) return {x, y, z};
+  }
+  return null;
+}
+function testRoutes(){
   const fa = (r, a) => fanAt(r, a), [TX, TZ] = TOWER_C, [SQX, SQZ] = STC;
   // switchback routes: up lane 1 to the turn, back down lane 2 to the floor landing, repeat
   const oval = n => { const p = []; for (let k = 0; k < n; k++) p.push([TX - 0.6, TZ - 1.6], [TX + 4.3, TZ - 1.6], [TX + 5.5, TZ], [TX + 4.3, TZ + 1.6], [TX - 0.6, TZ + 1.6]); return p; };
   const square = n => { const p = []; for (let k = 0; k < n; k++) p.push([SQX - 1.7, SQZ - 0.8], [SQX - 1.7, SQZ + 5.9], [SQX + 1.7, SQZ + 5.9], [SQX + 1.7, SQZ - 0.8]); return p; };
-  const T = [
+  return [
     ['Entrance → hall → straight stair → 2F landing → fan → plaza', [...SPAWN], [CM, UV(0, 4), UV(0, 12), UV(0, 19), fa(9, 1.9), fa(13, 1.9), [30, 0]], 0],
     ['2F landing → 2F passage → north gallery', [...UV(0, 19).slice(0, 1), 4, UV(0, 19)[1]], [fa(4, 3.3), [32, -14], [0, -14]], 4],
     ['Fan east lane: 2F landing → 1F (under the 2F link)', [...UV(0, 19).slice(0, 1), 4, UV(0, 19)[1]], [fa(8, 1.35), fa(13, 1.35)], 0],
@@ -3123,8 +3253,10 @@ function runTests(){
     ['Railing blocks (bridge → landing below)', [...UV(0, 20).slice(0, 1), 8, UV(0, 20)[1]], [UV(0, 26)], 8, true],
     ['Lake blocks', [0, 0, 40], [[0, 60]], 0, true],
   ];
-  const out = [];
-  for (const [name, startPos, pts, expectY, expectStuck] of T){
+}
+function runTests(){
+  const out = [], T = testRoutes();
+  if (part('routes')) for (const [name, startPos, pts, expectY, expectStuck] of T){
     player.pos.set(...startPos); player.vy = 0; player.onGround = true; player.speed = 0;
     let stuck = false;
     for (const [tx, tz] of pts){

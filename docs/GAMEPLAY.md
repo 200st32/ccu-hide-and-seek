@@ -54,5 +54,6 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **Catching** also works from behind, but not through walls, and not while the player is hidden in a bush.
 - **While immune** the player can still be seen and chased, just not caught.
 - In a chase the ghost can climb anything the player can jump onto (planters, counters), so there is no safe spot on top of things.
-- Step 1 only: the game starts on the 2F landing of the grand stairs, and the ghost ignores a player outside the 1F atrium.
-  The flashlight counts as always on until step 5.
+- **Doors:** the ghost opens a closed door on its way and closes it behind it, except in a chase. An open door it left behind is a clue.
+- The game starts just inside the main doors (3F), all doors closed. The ghost starts at least 45 m away.
+- **Stairs:** the half-turns of the two switchback stairs are turns over 60°, so the ghost stops there in a chase.

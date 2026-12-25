@@ -128,10 +128,13 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 
 ## Ghost mode (single player, in progress) — rules + build steps in `docs/GAMEPLAY.md`
 - `web/ghost-game.js`: rules + ghost AI, no Three.js/DOM (will move to the server). All numbers in its `GAME` block. It asks a `world` object
-  (`inArea, sees, bushAt, move, walkable`) about the building; `sac.html` builds that (`ghostWorld`) on top of the player's colliders.
+  (`inArea, sees, bushAt, move, walkable, doorAhead …`) about the building; `sac.html` builds that (`ghostWorld`) on top of the player's colliders.
 - `web/ghost-tests.js`: rule tests on an empty field; run by `?test` (also works in Node). `runGhostTests` in `sac.html` tests the real building.
 - `sac.html` "GHOST MODE" section: model, HUD, session (`startGhost`, `updateGhost`). `?ghost` starts it directly, `?ghostdebug` shows state, cone, path, waypoints.
-- Done: step 1 (one ghost, 1F atrium only).
+- Waypoints (`layNav`): seeds = points of the `?test` routes (`testRoutes()`) + both sides of every doorway (`OPENINGS`, filled by `wallLine`), then a 3.5 m
+  grid spreads over everything walkable (~4,300 nodes, ~1 s; laid in slices behind the start screen). Nothing to maintain by hand when rooms change.
+- Item spots: `ITEMS` (`roomSpot(name, u, v, h)` = a room's local frame from `ROOMS`).
+- `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `chase` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that
 0. Polish 活動中心 from Kai's feedback (more photos of 1F offices / 4F / 演藝廳 would help); campus around it as scenery.

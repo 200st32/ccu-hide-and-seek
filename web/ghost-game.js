@@ -4,7 +4,8 @@
 //   sees(a, b)                 is the straight line between two points free of walls?
 //   bushAt(x, y, z)            id of the bush covering this spot, or null
 //   move(p, dx, dz, climb)     move body p with collision, following the floor (climb: may also get onto counters, planters …)
-//   walkable(a, b, climb)      can a body walk straight from a to b?
+//   walkable(a, b, climb)      can a body walk straight from a to b? (closed doors don't count: the ghost opens them)
+//   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
 
 export const GAME = {
@@ -19,11 +20,13 @@ export const GAME = {
   EYE_GHOST: 1.7, EYE_PLAYER: [1.5, 0.8],      // heights: ghost eye; points on the player it can see (head, waist)
   // reactions
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
-  PATROL_MEMORY: 6,                            // don't go back to the last few patrol points
+  PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
   // catching
   CATCH_DIST: 1.2, CATCH_DY: 1.6, FREEZE_S: 5, IMMUNE_AFTER_FREEZE_S: 2,
   // path following
-  REPATH_S: 0.2, ARRIVE: 0.5, STUCK_S: 0.8, CLIMB_DIST: 4, LINK_TRIES: 8,
+  REPATH_S: 0.2, REPLAN_DIST: 1.5, ARRIVE: 0.5, STUCK_S: 0.8, CLIMB_DIST: 4, LINK_TRIES: 8, LOOKAHEAD: 14, FLOOR_WEIGHT: 4,   // 1 m up or down counts as 4 m
+  PATROL_RADIUS: 45, PATROL_MIN: 8,            // next patrol point is this far away
+  DOOR_REACH: 1.2, DOOR_CLOSE: [2.4, 6],       // opens doors this close; closes them again once it is this far past (not in a chase)
   MAX_STEP_S: 1/60,                            // long frames are cut into steps of at most this
 };
 
@@ -35,7 +38,7 @@ const copy = p => ({x:p.x, y:p.y, z:p.z});
 const dist3 = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
 
 // ---------- waypoint graph ----------
-// nodes: [{x, y, z}]; two nodes are linked when they are close and a body can walk straight between them
+// nav = {nodes: [{x, y, z, patrol}], links: [[[node, length], …], …]}. Link every pair of nearby nodes a body can walk between.
 export function buildNav(world, nodes, maxLink){
   const links = nodes.map(() => []);
   for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++){
@@ -44,33 +47,38 @@ export function buildNav(world, nodes, maxLink){
   }
   return {nodes, links};
 }
-// the closest nodes a body can walk straight to (or from)
+const away = (a, b) => flat(a, b) + GAME.FLOOR_WEIGHT*Math.abs(a.y - b.y);
+// the closest nodes a body can walk straight to
 function entries(world, nav, p, climb){
-  const near = nav.nodes.map((n, i) => [i, dist3(p, n)]).sort((a, b) => a[1] - b[1]).slice(0, GAME.LINK_TRIES);
-  return near.filter(([i]) => world.walkable(p, nav.nodes[i], climb));
+  const best = [];
+  nav.nodes.forEach((n, i) => { const d = away(p, n); if (best.length < GAME.LINK_TRIES || d < best[best.length - 1][1]){ let k = best.length; while (k > 0 && best[k - 1][1] > d) k--; best.splice(k, 0, [i, d]); if (best.length > GAME.LINK_TRIES) best.pop(); } });
+  return {near:best, ok:best.filter(([i]) => world.walkable(p, nav.nodes[i], climb))};
 }
-// list of points from a to b (without a), or null when there is no way
+// list of points from a to b (without a), or null when there is no way. If b itself can't be reached, the list ends at the
+// waypoint nearest to it and has .partial = true.
 export function findPath(world, nav, a, b, climb = false){
   if (world.walkable(a, b, climb && flat(a, b) < GAME.CLIMB_DIST)) return [copy(b)];
-  const start = entries(world, nav, a, true), goal = new Map(entries(world, nav, b, climb));
+  const S = entries(world, nav, a, true), E = entries(world, nav, b, climb), partial = !E.ok.length;
+  const start = S.ok.length ? S.ok : S.near.slice(0, 1), goal = new Map(partial ? E.near.slice(0, 1) : E.ok);
   if (!start.length || !goal.size) return null;
-  const cost = new Map(), from = new Map(), done = new Set();
-  for (const [i, d] of start){ cost.set(i, d); from.set(i, -1); }
+  const n = nav.nodes.length, cost = new Float64Array(n).fill(Infinity), from = new Int32Array(n).fill(-1), done = new Uint8Array(n), heap = [];
+  const push = (k, i) => { let c = heap.push([k, i]) - 1; while (c){ const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+  const pop = () => { const t = heap[0], l = heap.pop(); if (heap.length){ heap[0] = l; let c = 0; for (;;){ let m = c; for (const k of [2*c + 1, 2*c + 2]) if (k < heap.length && heap[k][0] < heap[m][0]) m = k; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return t[1]; };
+  const reach = (i, c, f) => { if (c < cost[i]){ cost[i] = c; from[i] = f; push(c + dist3(nav.nodes[i], b), i); } };
+  for (const [i, d] of start) reach(i, d, -1);
   let end = -1, best = Infinity;
-  for (;;){
-    let u = -1, cu = Infinity;
-    for (const [i, c] of cost) if (!done.has(i) && c < cu){ u = i; cu = c; }
-    if (u < 0 || cu >= best) break;
-    done.add(u);
-    if (goal.has(u) && cu + goal.get(u) < best){ best = cu + goal.get(u); end = u; }
-    for (const [v, d] of nav.links[u]) if (cu + d < (cost.get(v) ?? Infinity)){ cost.set(v, cu + d); from.set(v, u); }
+  while (heap.length){
+    if (heap[0][0] >= best) break;
+    const u = pop(); if (done[u]) continue; done[u] = 1;
+    if (goal.has(u) && cost[u] + goal.get(u) < best){ best = cost[u] + goal.get(u); end = u; }
+    for (const [v, d] of nav.links[u]) reach(v, cost[u] + d, u);
   }
   if (end < 0) return null;
-  const raw = [copy(b)]; for (let i = end; i >= 0; i = from.get(i)) raw.unshift(copy(nav.nodes[i]));
+  const raw = partial ? [] : [copy(b)]; for (let i = end; i >= 0; i = from[i]) raw.unshift(copy(nav.nodes[i]));
   // cut corners: from each point go straight to the farthest later point that can be reached
   const out = []; let p = a, i = 0;
-  while (i < raw.length){ let j = raw.length - 1; while (j > i && !world.walkable(p, raw[j])) j--; out.push(raw[j]); p = raw[j]; i = j + 1; }
-  return out;
+  while (i < raw.length){ let j = i; for (let k = i + 1, miss = 0; k < raw.length && k < i + GAME.LOOKAHEAD && miss < 3; k++) if (world.walkable(p, raw[k])) { j = k; miss = 0; } else miss++; out.push(raw[j]); p = raw[j]; i = j + 1; }
+  out.partial = partial; return out;
 }
 
 // ---------- game ----------
@@ -82,7 +90,7 @@ export function createGame({world, nav, player, rng = Math.random}){
   let prev = copy(player), vel = {x:0, z:0};
 
   game.addGhost = pos => {
-    const g = {pos:copy(pos), heading:rng()*Math.PI*2, state:'patrol', timer:0, speed:0, path:[], repath:0, visible:false, sawBush:false,
+    const g = {pos:copy(pos), heading:rng()*Math.PI*2, state:'patrol', timer:0, speed:0, path:[], doors:[], repath:0, visible:false, sawBush:false,
       lastSeen:null, lastDir:null, turnTo:0, turns:[], recent:[], still:0, look:0};
     game.ghosts.push(g); return g;
   };
@@ -98,7 +106,7 @@ export function createGame({world, nav, player, rng = Math.random}){
     const eye = {x:g.pos.x, y:g.pos.y + GAME.EYE_GHOST, z:g.pos.z};
     return GAME.EYE_PLAYER.some(h => world.sees(eye, {x:pl.x, y:pl.y + h, z:pl.z}));
   }
-  const setState = (g, s, timer = 0) => { g.state = s; g.timer = timer; g.path = []; g.repath = 0; g.turns = []; g.still = 0; g.look = 0; };
+  const setState = (g, s, timer = 0) => { g.state = s; g.timer = timer; g.path = []; g.planned = null; g.repath = 0; g.turns = []; g.still = 0; g.look = 0; };
   const face = (g, a, dt) => { const d = wrap(a - g.heading), m = GAME.LOOK_TURN_RATE*dt; g.heading = wrap(g.heading + Math.max(-m, Math.min(m, d))); };
   function spot(g){ setState(g, 'scream', GAME.SCREAM_S); emit('spotted', g); }
 
@@ -106,20 +114,28 @@ export function createGame({world, nav, player, rng = Math.random}){
   function follow(g, speed, dt, climb){
     while (g.path.length && flat(g.pos, g.path[0]) < (g.path.length > 1 ? GAME.ARRIVE : 0.15)) g.path.shift();
     if (!g.path.length) return true;
-    const a = dirTo(g.pos, g.path[0]), s = Math.min(speed*dt, flat(g.pos, g.path[0])), x = g.pos.x, z = g.pos.z;
+    const a = dirTo(g.pos, g.path[0]), door = world.doorAhead?.(g.pos, a, GAME.DOOR_REACH) ?? null;
+    if (door !== null){ world.openDoor(door); g.doors.push(door); emit('door', g, {door}); }
+    const s = Math.min(speed*dt, flat(g.pos, g.path[0])), x = g.pos.x, z = g.pos.z;
     world.move(g.pos, Math.sin(a)*s, Math.cos(a)*s, climb);
     if (Math.hypot(g.pos.x - x, g.pos.z - z) < s*0.2) g.still += dt; else g.still = 0;
     g.speed = speed;
     if (g.still > GAME.STUCK_S){ g.still = 0; g.path = []; return true; }
     return false;
   }
-  // stroll to a random waypoint (within `radius` of `centre`, if given)
+  // stroll to a random waypoint: indoors, not too near, not where it has just been; when searching, within `radius` of `centre`
   function stroll(g, centre, radius){
-    const ok = nav.nodes.map((n, i) => i).filter(i => !g.recent.includes(i) && dist3(nav.nodes[i], g.pos) > 2 && (!centre || dist3(nav.nodes[i], centre) < radius));
-    if (!ok.length){ g.recent = []; return; }
-    const i = ok[Math.floor(rng()*ok.length)];
-    g.path = findPath(world, nav, g.pos, nav.nodes[i]) || [];
-    g.recent.push(i); if (g.recent.length > GAME.PATROL_MEMORY) g.recent.shift();
+    const from = centre ?? g.pos, max = radius ?? GAME.PATROL_RADIUS, min = centre ? 2 : GAME.PATROL_MIN;
+    const pick = nodes => nodes.filter(n => n.patrol !== false && away(from, n) < max && away(g.pos, n) > min);
+    const all = pick(nav.nodes), fresh = all.filter(n => g.recent.every(r => away(r, n) > (centre ? 3 : GAME.PATROL_AVOID))), ok = fresh.length ? fresh : all.length ? all : nav.nodes;
+    const n = ok[Math.floor(rng()*ok.length)];
+    g.path = findPath(world, nav, g.pos, n) || [];
+    g.recent.push(n); if (g.recent.length > GAME.PATROL_MEMORY) g.recent.shift();
+  }
+  // close the doors it opened once it is through (a chasing ghost leaves them open)
+  function tidyDoors(g){
+    if (!g.doors.length || g.state === 'chase' || g.state === 'turnstop') return;
+    g.doors = g.doors.filter(id => { const d = world.doorDistance(id, g.pos); if (d < GAME.DOOR_CLOSE[0]) return true; if (d < GAME.DOOR_CLOSE[1]) world.closeDoor(id); return false; });
   }
   function turnStop(g, a){ g.state = 'turnstop'; g.timer = GAME.TURN_STOP_S; g.turnTo = a; g.turns = []; emit('turnstop', g); }
 
@@ -141,11 +157,16 @@ export function createGame({world, nav, player, rng = Math.random}){
         if (Math.abs(wrap(a - g.heading)) > 0.01){ g.heading = a; return; }
         setState(g, 'search', GAME.SEARCH_S); emit('lost', g); return;
       }
-      if ((g.repath -= dt) <= 0 || !g.path.length){
-        g.repath = GAME.REPATH_S; const p = findPath(world, nav, g.pos, goal, true);
-        if (p) g.path = p; else if (!g.path.length){ if ((g.still += dt) > GAME.STUCK_S){ g.lastSeen = copy(g.pos); g.lastDir = null; } return; }
+      if ((g.repath -= dt) <= 0 || (!g.path.length && !g.noWay)){
+        g.repath = GAME.REPATH_S;
+        // keep the route while the goal stays put (planning again from a corner could send it back to the corner it has just passed)
+        if (world.walkable(g.pos, goal, flat(g.pos, goal) < GAME.CLIMB_DIST)) g.path = [copy(goal)], g.noWay = false;
+        else if (!g.path.length || !g.planned || away(g.planned, goal) > GAME.REPLAN_DIST){ g.path = findPath(world, nav, g.pos, goal, true) || []; g.noWay = !g.path.length || g.path.partial; g.planned = copy(goal); }
+        if (g.path.length && g.path.partial && !g.visible && flat(g.pos, g.path.at(-1)) < GAME.ARRIVE) g.path = [];
+        if (!g.path.length){ if (!g.visible){ g.lastSeen = copy(g.pos); g.lastDir = null; } return; }   // can't get any closer
       }
-      if (g.path.length === 1) g.path[0] = copy(goal);                   // straight at the player between path updates
+      if (!g.path.length) return;
+      if (g.path.length === 1 && !g.path.partial && away(g.path[0], goal) < GAME.REPLAN_DIST) g.path[0] = copy(goal);   // straight at the player between path updates
       const next = g.path[0], a = dirTo(g.pos, next);
       if (flat(g.pos, next) > GAME.ARRIVE){                              // how far has it turned within the last moment?
         g.turns = g.turns.filter(t => game.time - t.at <= GAME.TURN_WINDOW_S);
@@ -181,7 +202,7 @@ export function createGame({world, nav, player, rng = Math.random}){
     for (const g of game.ghosts){
       g.speed = 0; g.visible = looks(g, pl);
       if (g.visible){ g.lastSeen = copy(pl); if (Math.hypot(vel.x, vel.z) > 0.5) g.lastDir = Math.atan2(vel.x, vel.z); }
-      think[g.state](g, dt);
+      think[g.state](g, dt); tidyDoors(g);
       if (g.state === 'frozen' || game.immune > 0 || (bush !== null && !g.sawBush) || !world.inArea(pl.x, pl.y, pl.z)) continue;
       if (flat(g.pos, pl) <= GAME.CATCH_DIST && Math.abs(g.pos.y - pl.y) <= GAME.CATCH_DY
         && world.sees({x:g.pos.x, y:g.pos.y + GAME.EYE_GHOST, z:g.pos.z}, {x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z})){
