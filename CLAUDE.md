@@ -137,8 +137,8 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - `web/ghost-sound.js`: every sound made with Web Audio (no files). `soundPlace(x, y, z)` gives pan / volume / muffling.
 - Night (`NIGHT` constants, `setNight`, `updateNight`): only in ghost mode, explore stays daytime. One shadowless SpotLight (flashlight) + 3 PointLights that move to the
   nearest still-working ceiling lamps (`LAMPS`). New lights = new shaders: `beginGhost` compiles them behind a "Loading" label. Unlit materials must be added to `NIGHT_DIM`.
-- Night scene with two ghosts, RTX 4060 Ti (`?ghost&bench=…`): 200 fps with vsync (200 Hz); uncapped ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
-- `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `chase` (comma-separated; plain `?test` = all).
+- `?ghost&bench=…` spawns all 3 ghosts; `?countdown=20` shortens the countdown. Night scene, RTX 4060 Ti: 200 fps with vsync (200 Hz); uncapped (measured with two ghosts) ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
+- `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `spread`, `chase` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that
 0. Polish 活動中心 from Kai's feedback (more photos of 1F offices / 4F / 演藝廳 would help); campus around it as scenery.

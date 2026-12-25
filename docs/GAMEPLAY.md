@@ -90,7 +90,9 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **Sounds** (M = mute): heartbeat faster as a ghost gets near, its boots and keys (from its direction, muffled on other floors), scream, doors, wind.
 - **Doors:** the ghost opens a closed door on its way and closes it behind it, except in a chase. An open door it left behind is a clue.
 - **Items** are picked up by walking up to them (1.6 m, not through walls). The checklist names both possible places (hidden on phones to save space).
-- **Second ghost:** a random indoor place at least 40 m away on another floor. Both ghosts share the player's immunity; only the one that caught freezes.
+- **New ghosts** appear at a random indoor place at least 40 m from the player, on another floor. All ghosts share the player's immunity; only the one that caught freezes.
+- **Different areas:** a patrolling ghost picks its next place at least 30 m from where the other ghosts are and are going (one floor counts as 16 m). Their ways can still cross.
+- `?countdown=20` in the address makes new ghosts come every 20 s, for trying things out.
 - **Escaping** means walking out through the main doors from inside. Going out another way, or without everything, doesn't count.
 - The game starts in the entrance hall (3F), all doors closed. The ghost starts at least 45 m away.
 - **Stairs:** the half-turns of the two switchback stairs are turns over 60°, so the ghost stops there in a chase.

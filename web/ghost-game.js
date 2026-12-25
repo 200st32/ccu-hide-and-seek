@@ -11,7 +11,9 @@
 
 export const GAME = {
   LIVES: 3,
-  COUNTDOWN_S: 300, SECOND_MIN_DIST: 40, SECOND_FLOOR_GAP: 3,   // at 0:00 a second ghost appears, at least this far away and this much higher / lower
+  COUNTDOWN_S: 300, MAX_GHOSTS: 3,             // at 0:00 one more ghost appears and the countdown restarts, until there are this many
+  SPAWN_MIN_DIST: 40, SPAWN_FLOOR_GAP: 3,      // it appears at least this far away and this much higher / lower than the player
+  PATROL_SPREAD: 30,                           // patrolling ghosts keep this far from each other's place and destination (1 m of height = FLOOR_WEIGHT m)
   PICK_DIST: 1.6, PICK_DY: 1.8,                // items are picked up by walking up to them (and seeing them)
   // ghost movement
   PATROL_SPEED: 3, CHASE_SPEED: 8.25,          // m/s (player: jog 4.5, sprint 7.5)
@@ -86,10 +88,11 @@ export function findPath(world, nav, a, b, climb = false){
 
 // ---------- game ----------
 // player passed to update(): {x, y, z, light} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
-//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, second (second ghost)
+//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count)
+// countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
-export function createGame({world, nav, player, items = [], rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:GAME.COUNTDOWN_S, immune:0, ghosts:[], bush:null, events:[], side:null,
+export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, rng = Math.random}){
+  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null,
     items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
@@ -129,12 +132,18 @@ export function createGame({world, nav, player, items = [], rng = Math.random}){
     if (g.still > GAME.STUCK_S){ g.still = 0; if (g.hop <= 0){ g.hop = GAME.HOP_S; return false; } g.path = []; return true; }   // caught on furniture: hop over it; still stuck: give up
     return false;
   }
+  // random choice among nodes, but in another area than the other ghosts: away from where they are and where they are going
+  function apart(nodes, g){
+    const taken = game.ghosts.filter(o => o !== g).flatMap(o => o.goal && o.state === 'patrol' ? [o.pos, o.goal] : [o.pos]), room = n => Math.min(...taken.map(p => away(p, n)));
+    const ok = taken.length ? nodes.filter(n => room(n) >= GAME.PATROL_SPREAD) : nodes;
+    return ok.length ? ok[Math.floor(rng()*ok.length)] : nodes.reduce((a, b) => room(b) > room(a) ? b : a);   // no free area in reach: the least crowded place
+  }
   // stroll to a random waypoint: indoors, not too near, not where it has just been; when searching, within `radius` of `centre`
   function stroll(g, centre, radius){
     const from = centre ?? g.pos, max = radius ?? GAME.PATROL_RADIUS, min = centre ? 2 : GAME.PATROL_MIN;
     const pick = nodes => nodes.filter(n => n.patrol !== false && away(from, n) < max && away(g.pos, n) > min);
     const all = pick(nav.nodes), fresh = all.filter(n => g.recent.every(r => away(r, n) > (centre ? 3 : GAME.PATROL_AVOID))), ok = fresh.length ? fresh : all.length ? all : nav.nodes;
-    const n = ok[Math.floor(rng()*ok.length)];
+    const n = centre ? ok[Math.floor(rng()*ok.length)] : apart(ok, g); g.goal = n;
     g.path = findPath(world, nav, g.pos, n) || [];
     g.recent.push(n); if (g.recent.length > GAME.PATROL_MEMORY) g.recent.shift();
   }
@@ -209,15 +218,18 @@ export function createGame({world, nav, player, items = [], rng = Math.random}){
     const side = world.exitSide?.(pl.x, pl.y, pl.z) ?? null, left = game.side === 'in' && side === 'out'; game.side = side;
     if (left && game.items.length){ if (game.items.every(i => i.found)){ game.status = 'won'; emit('won'); } else emit('notyet', null, {missing:game.items.filter(i => !i.found).length}); }
   }
-  // where the second ghost appears: indoors, on another floor, far away
-  function secondSpot(pl){
-    const far = nav.nodes.filter(n => n.patrol !== false && Math.abs(n.y - pl.y) >= GAME.SECOND_FLOOR_GAP), ok = far.filter(n => flat(n, pl) >= GAME.SECOND_MIN_DIST);
-    if (ok.length) return ok[Math.floor(rng()*ok.length)];
+  // where a new ghost appears: indoors, on another floor, far away, and not next to another ghost
+  function spawnSpot(pl){
+    const far = nav.nodes.filter(n => n.patrol !== false && Math.abs(n.y - pl.y) >= GAME.SPAWN_FLOOR_GAP), ok = far.filter(n => flat(n, pl) >= GAME.SPAWN_MIN_DIST);
+    if (ok.length) return apart(ok, null);
     return (far.length ? far : nav.nodes).reduce((a, b) => flat(b, pl) > flat(a, pl) ? b : a);
   }
   function tick(dt, pl){
     game.time += dt;
-    if (game.timeLeft > 0 && (game.timeLeft -= dt) <= 0){ game.timeLeft = 0; emit('second', game.addGhost(secondSpot(pl))); }
+    if (game.timeLeft > 0 && (game.timeLeft -= dt) <= 0){
+      if (game.ghosts.length < GAME.MAX_GHOSTS) emit('newghost', game.addGhost(spawnSpot(pl)), {count:game.ghosts.length});
+      game.timeLeft = game.ghosts.length < GAME.MAX_GHOSTS ? game.timeLeft + countdown : 0;
+    }
     vel = {x:(pl.x - prev.x)/dt, z:(pl.z - prev.z)/dt}; prev = copy(pl);
     if (game.immune > 0 && (game.immune -= dt) <= 0){ game.immune = 0; emit('vulnerable'); }
     goals(pl); if (game.status !== 'playing') return;

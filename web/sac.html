@@ -68,7 +68,7 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 #lives,#clock{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
 #clock{top:84px;left:50%;transform:translateX(-50%);display:none;font-size:24px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
 #clock.soon{color:#ff6a5a;animation:beat 1s infinite}
-#clock.two{color:#ff6a5a;font-size:17px}
+#clock.full{color:#ff6a5a;font-size:17px}
 @keyframes beat{50%{transform:translateX(-50%) scale(1.15)}}
 #toast.alarm{background:rgba(150,12,12,.88);font-size:30px;animation:shake .12s 12 alternate}
 @keyframes shake{from{margin-left:-7px}to{margin-left:7px}}
@@ -3052,8 +3052,8 @@ function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i)
 const ghostPlayer = () => Q.has('bench') ? {x:-120, y:0, z:-70, light:false} : {x:player.pos.x, y:player.pos.y, z:player.pos.z, light:flash.on};   // ?ghost&bench: nobody to catch
 const clockEl = document.getElementById('clock'), CLOCK_SOON = 30;       // the last seconds are red
 function drawClock(){
-  const s = Math.ceil(ghostGame.timeLeft), txt = s > 0 ? clockText(s) : '0:00 兩隻鬼 2 ghosts';
-  if (clockEl.textContent !== txt){ clockEl.textContent = txt; clockEl.className = 'hud ' + (s <= 0 ? 'two' : s <= CLOCK_SOON ? 'soon' : ''); }
+  const s = Math.ceil(ghostGame.timeLeft), n = ghostGame.ghosts.length, txt = s > 0 ? clockText(s) : `鬼 Ghosts × ${n}`;
+  if (clockEl.textContent !== txt){ clockEl.textContent = txt; clockEl.className = 'hud ' + (s <= 0 ? 'full' : s <= CLOCK_SOON ? 'soon' : ''); }
 }
 function startGhost(){
   snd.start(); snd.ambience(true); toastT = 0; setNight(); setFlash(true); beatT = 1; myStep = 0;
@@ -3061,7 +3061,7 @@ function startGhost(){
   yaw = SPAWN_YAW; pitch = 0.28;
   ghostObjs.forEach(o => scene.remove(o));
   resetDoors();
-  ghostGame = createGame({world:ghostWorld, nav:getNav(), player:ghostPlayer(), items:ITEMS});
+  ghostGame = createGame({world:ghostWorld, nav:getNav(), player:ghostPlayer(), items:ITEMS, countdown:+Q.get('countdown') || GAME.COUNTDOWN_S});   // ?countdown=20: seconds between new ghosts, to try them out quickly
   showItems(); drawList();
   ghostGame.addGhost(ghostStart(player.pos));
   ghostObjs = ghostGame.ghosts.map(makeGhost);
@@ -3104,7 +3104,7 @@ function updateGhost(dt){
     else if (e.type === 'lost') toast('鬼跟丟了，正在找你<br><small>It lost you and is searching</small>', 2);
     else if (e.type === 'caught' && e.lives > 0){ drawLives(); toast(`被抓到了！剩 ${e.lives} 條命，快逃！<br><small>Caught! ${e.lives} ${e.lives === 1 ? 'life' : 'lives'} left. Get away!</small>`, 3.5); }
     else if (e.type === 'item'){ const it = ITEMS.find(i => i.id === e.id), n = ghostGame.items.filter(i => !i.found).length; showItems(); drawList(); if (n) toast(`找到${it.zh}了！還差 ${n} 樣<br><small>Found: ${it.en}. ${n} to go</small>`, 2.5); }
-    else if (e.type === 'second'){ ghostObjs.push(makeGhost()); snd.sound('alarm'); toast('時間到！第二隻鬼出現了！<br><small>Time is up! A second ghost has appeared!</small>', 5, 'alarm'); }
+    else if (e.type === 'newghost'){ snd.sound('alarm'); const [zh, en] = e.count === 2 ? ['二', 'second'] : ['三', 'third']; toast(`時間到！第${zh}隻鬼出現了！<br><small>Time is up! A ${en} ghost has appeared!</small>`, 5, 'alarm'); }
     else if (e.type === 'allfound') toast('五樣都找到了！快從三樓正門逃出去！<br><small>You have everything! Escape through the main entrance (3F)!</small>', 5);
     else if (e.type === 'notyet') toast(`還差 ${e.missing} 樣東西，不能走！<br><small>${e.missing} ${e.missing === 1 ? 'item' : 'items'} still missing. You can't leave yet.</small>`, 3);
     else if (e.type === 'over' || e.type === 'won'){ drawLives(); drawList(); endGhost(e.type === 'won'); }
@@ -3112,6 +3112,7 @@ function updateGhost(dt){
   drawClock();
   hurtEl.style.opacity = ghostGame.immune > 0 ? 0.25 + 0.75*Math.max(0, (ghostGame.immune - GAME.IMMUNE_AFTER_FREEZE_S)/GAME.FREEZE_S) : 0;
   const t = performance.now()/1000, near = Math.min(...ghostGame.ghosts.map(g => Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) + Math.max(0, Math.abs(g.pos.y - player.pos.y) - 1)*3));
+  while (ghostObjs.length < ghostGame.ghosts.length) ghostObjs.push(makeGhost());
   ghostGame.ghosts.forEach((g, i) => {
     const o = ghostObjs[i], u = o.userData, k = 1 - Math.exp(-dt*16);
     o.position.set(g.pos.x, u.y === undefined ? g.pos.y : u.y + (g.pos.y - u.y)*k, g.pos.z); u.y = o.position.y;
@@ -3342,18 +3343,18 @@ if (Q.has('shot')){
 
 // ---------- self-test: ?test walks scripted routes through the building and reports where each ends ----------
 function helixPath(cx, cz, r, exit, turns){ const p = []; for (let s = 0.3; s <= turns*TAU + 1e-6; s += 0.3) p.push([cx + r*Math.cos(exit + s), cz + r*Math.sin(exit + s)]); return p; }
-const part = n => !Q.get('test') || Q.get('test').split(',').includes(n);   // ?test = everything; ?test=routes,rules,items,patrol,chase = only those
+const part = n => !Q.get('test') || Q.get('test').split(',').includes(n);   // ?test = everything; ?test=routes,rules,items,patrol,spread,chase = only those
 function runGhostTests(out){                       // rule tests on an empty field, then the ghost in the real atrium
   const add = (name, ok, info = '') => out.push(`${ok ? 'PASS' : 'FAIL'}  Ghost: ${name}  ${info}`), DT = 1/60;
   if (part('rules')) for (const [ok, name, info] of runRuleTests()) add(name, ok, info);
-  if (!['items', 'patrol', 'chase'].some(part)) return;
+  if (!['items', 'patrol', 'spread', 'chase'].some(part)) return;
   const nav = getNav(), rngOf = seed => () => (seed = seed*16807 % 2147483647)/2147483647, FL = [0, 1, 2, 3].map(f => nav.nodes.filter(n => Math.abs(n.y - L[f]) < 0.3).length);
   add('waypoints on all four floors, all connected', FL.every(n => n > 80), `${nav.nodes.length} waypoints (1F–4F: ${FL.join(', ')}), ${nav.dropped} dropped, ${nav.ms.toFixed(0)} ms`);
   resetDoors(0);                                                      // from here on every door is closed: the ghost has to open them
   { const bad = []; for (const p of [SPAWN, [0, 0, 0], [-70, 0, 12], [-60, 8, 17], [50, 8, 5], [-34, 12, -7], [30, 4, 25], [0, 0, 40]]) for (const k of [0, 0.35, 0.7, 0.99]){
       const pl = {x:p[0], y:p[1], z:p[2], light:false}, game = createGame({world:ghostWorld, nav, player:pl, rng:() => k}); game.timeLeft = 0.01; game.update(0.02, pl); const g = game.ghosts[0].pos;
       if (Math.abs(g.y - p[1]) < 3 || Math.hypot(g.x - p[0], g.z - p[2]) < 40) bad.push(p.map(v => v.toFixed(0)).join(',')); }
-    if (part('rules') || part('items')) add('second ghost: another floor and at least 40 m away, wherever the player is', !bad.length, bad.join(' ')); }
+    if (part('rules') || part('items')) add('new ghost: another floor and at least 40 m away, wherever the player is', !bad.length, bad.join(' ')); }
   { const miss = Object.entries(ROOMS).filter(([n, r]) => !nav.nodes.some(p => { const a = r.P(0, 0), b = r.P(r.W, r.D); return Math.abs(p.y - r.y) < 1 && p.x > Math.min(a[0], b[0]) && p.x < Math.max(a[0], b[0]) && p.z > Math.min(a[1], b[1]) && p.z < Math.max(a[1], b[1]); })).map(([n]) => n);
     add('waypoints inside every room', !miss.length, miss.length ? 'missing: ' + miss.join(', ') : `${Object.keys(ROOMS).length} rooms`); }
   // walk (not teleport) from one far start per floor to every item spot
@@ -3381,6 +3382,12 @@ function runGhostTests(out){                       // rule tests on an empty fie
     for (let t = 0; t < 240; t += DT){ for (const e of game.update(DT, pl)) if (e.type === 'door') doors.add(e.door); const q = {x:g.pos.x, z:g.pos.z}; pushOut(q, g.pos.y, GHOST_CLIMB); if (Math.hypot(q.x - g.pos.x, q.z - g.pos.z) > 0.05) bad++;   // anything it can't climb = a wall
       if (Math.hypot(g.pos.x - x, g.pos.z - z) < 0.001) worst = Math.max(worst, still += DT); else still = 0; x = g.pos.x; z = g.pos.z; floors.add(floorOf(g.pos.y)); }
     add(`patrols the building for 4 min (seed ${seed})`, !bad && worst < 1 && floors.size >= 2, `floors ${[...floors].map(f => f + 1).sort().join('/')}, ${doors.size} doors opened, longest stop ${worst.toFixed(2)} s, ${bad} frames in a wall, ${DOORS.filter(D => D.target).length} doors left open`); }
+  // several ghosts: how much of the time are two of them close together? Start them all in one place.
+  if (part('spread')) for (const n of [2, 3]){ let close = 0, all = 0, apartAt = 0, areas = 0; const seeds = [5, 99, 2024, 31337];
+    for (const seed of seeds){ resetDoors(0); const pl = {x:-120, y:0, z:-70, light:false}, game = createGame({world:ghostWorld, nav, player:pl, rng:rngOf(seed)}); let first = 0; for (let i = 0; i < n; i++) game.addGhost({x:0, y:0, z:i});
+      for (let t = 0; t < 240; t += 1/30){ game.update(1/30, pl); let min = 1e9; game.ghosts.forEach((a, i) => game.ghosts.forEach((b, j) => { if (j > i) min = Math.min(min, floorGap(a.pos, b.pos) < 2 ? planDist(a.pos, b.pos) : 1e9); })); if (!first && min > 20) first = t; if (t > 30){ all++; if (min < 8) close++; } }
+      apartAt = Math.max(apartAt, first || 1e9); }
+    add(`${n} ghosts patrol different areas`, close/all < 0.06 && apartAt < 25, `two within 8 m on the same floor ${(100*close/all).toFixed(1)} % of the time; starting together they are 20 m apart after ${apartAt.toFixed(0)} s at most`); }
   resetDoors(0);
   if (!part('chase')) return resetDoors(1);
   const catches = (name, p, from, prep) => { const pl = {x:p[0], y:p[1], z:p[2], light:true}, game = createGame({world:ghostWorld, nav, player:pl, rng:() => 0.4}), g = game.addGhost({x:from[0], y:from[1], z:from[2]});
@@ -3515,8 +3522,8 @@ function benchFrame(ms){
   const el = document.getElementById('testout'); el.textContent = out; el.style.display = 'block'; console.log(out);
   bench = null;
 }
-if (Q.has('bench')) (async () => {                                     // with ?ghost: the night scene with both ghosts
-  if (ghostUp){ await ghostUp; ghostGame.timeLeft = 0.01; }
+if (Q.has('bench')) (async () => {                                     // with ?ghost: the night scene with all the ghosts
+  if (ghostUp){ await ghostUp; while (ghostGame.ghosts.length < GAME.MAX_GHOSTS){ ghostGame.timeLeft = 1e-4; ghostGame.update(1e-3, ghostPlayer()); } }
   const [x, y, z, yw, pt, ds] = Q.get('bench').split(',').map(Number);
   start(); player.pos.set(x, y, z); yaw = yw; pitch = pt; dist = ds; player.heading = yaw + Math.PI;
   bench = {t:0, ms:[], yaw0:yw, calls:0, tris:0, tex:0};
