@@ -23,6 +23,9 @@ export const GAME = {
   // sight
   SIGHT_CONE_DEG: 110, SIGHT_LIGHT: 25, SIGHT_DARK: 12,   // full cone angle; range with the player's flashlight on / off
   EYE_GHOST: 1.7, EYE_PLAYER: [1.5, 0.8],      // heights: ghost eye; points on the player it can see (head, waist)
+  // kneeling
+  KNEEL_SPEED: 2, KNEEL_SIGHT: 0.6, EYE_KNEEL: [0.8, 0.4],   // m/s; share of the sight range that is left; points it can see (0.9 would show over a 0.96 m counter)
+  KNEEL_CAM: 0.6, KNEEL_LIGHT: 0.6, KNEEL_BLEND: 9,          // camera and flashlight come down this far (m); how fast (1/s)
   // reactions
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
   PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
@@ -87,7 +90,7 @@ export function findPath(world, nav, a, b, climb = false){
 }
 
 // ---------- game ----------
-// player passed to update(): {x, y, z, light} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
+// player passed to update(): {x, y, z, light, kneel} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
 //   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count)
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
@@ -108,11 +111,11 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
   function looks(g, pl){
     if (g.state === 'frozen' || !world.inArea(pl.x, pl.y, pl.z)) return false;
     if (game.bush !== null && !g.sawBush) return false;
-    const range = pl.light ? GAME.SIGHT_LIGHT : GAME.SIGHT_DARK, d = dist3(g.pos, pl), f = flat(g.pos, pl);
+    const range = (pl.light ? GAME.SIGHT_LIGHT : GAME.SIGHT_DARK)*(pl.kneel ? GAME.KNEEL_SIGHT : 1), d = dist3(g.pos, pl), f = flat(g.pos, pl);
     if (d > range) return false;
     if (f > 0.01 && ((pl.x - g.pos.x)*Math.sin(g.heading) + (pl.z - g.pos.z)*Math.cos(g.heading))/f < cosHalf) return false;
     const eye = {x:g.pos.x, y:g.pos.y + GAME.EYE_GHOST, z:g.pos.z};
-    return GAME.EYE_PLAYER.some(h => world.sees(eye, {x:pl.x, y:pl.y + h, z:pl.z}));
+    return (pl.kneel ? GAME.EYE_KNEEL : GAME.EYE_PLAYER).some(h => world.sees(eye, {x:pl.x, y:pl.y + h, z:pl.z}));
   }
   const setState = (g, s, timer = 0) => { g.state = s; g.timer = timer; g.path = []; g.planned = null; g.repath = 0; g.turns = []; g.still = 0; g.look = 0; };
   const face = (g, a, dt) => { const d = wrap(a - g.heading), m = GAME.LOOK_TURN_RATE*dt; g.heading = wrap(g.heading + Math.max(-m, Math.min(m, d))); };
@@ -252,7 +255,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     game.events = [];
     const n = Math.max(1, Math.ceil(dt/GAME.MAX_STEP_S - 1e-6)), a = copy(prev);
     if (dt > 0) for (let i = 1; i <= n && game.status === 'playing'; i++){
-      const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light});
+      const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light, kneel:pl.kneel});
     }
     return game.events;
   };

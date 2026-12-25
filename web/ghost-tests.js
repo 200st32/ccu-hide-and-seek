@@ -24,6 +24,9 @@ export function runRuleTests(){
   check('sees at 24 m, not at 26 m (light on)', spotted({at:[0, 0, 24]}) && !spotted({at:[0, 0, 26]}));
   check('sees at 11.5 m, not at 13 m (light off)', spotted({at:[0, 0, 11.5], light:false}) && !spotted({at:[0, 0, 13], light:false}));
   check('cone: 54° yes, 56° no, behind no', spotted({at:polar(54, 8)}) && spotted({at:polar(-54, 8)}) && !spotted({at:polar(56, 8)}) && !spotted({at:polar(180, 8)}));
+  { const k = d => { const s = setup({at:[0, 0, d]}); s.pl.kneel = true; s.run(DT); return !!s.has('spotted'); }, kd = d => { const s = setup({at:[0, 0, d], light:false}); s.pl.kneel = true; s.run(DT); return !!s.has('spotted'); };
+    check('kneeling: sight 40 % shorter (15 m, 7.2 m in the dark)', k(14.8) && !k(15.2) && kd(7) && !kd(7.4)); }
+  { const s = setup({at:[0, 0, 5]}); s.pl.kneel = true; s.run(3); check('a kneeling player can be caught', s.game.lives < GAME.LIVES); }
   check('a wall blocks sight', !spotted({walls:[[-3, 4, 3, 5]]}));
   check('a bush hides the player', !spotted({bushes:[[0, 10, 1]]}));
   { const s = setup({bushes:[[0, 14, 1]]}); s.run(0.3); s.pl.z = 14; s.run(1.6); check('a bush does not help if the ghost saw them go in', s.game.lives === GAME.LIVES - 1 || s.g.visible, `lives ${s.game.lives}`); }

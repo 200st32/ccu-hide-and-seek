@@ -138,6 +138,8 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Night (`NIGHT` constants, `setNight`, `updateNight`): only in ghost mode, explore stays daytime. One shadowless SpotLight (flashlight) + 3 PointLights that move to the
   nearest still-working ceiling lamps (`LAMPS`). New lights = new shaders: `beginGhost` compiles them behind a "Loading" label. Unlit materials must be added to `NIGHT_DIM`.
 - `?ghost&bench=…` spawns all 3 ghosts; `?countdown=20` shortens the countdown. Night scene, RTX 4060 Ti: 200 fps with vsync (200 Hz); uncapped (measured with two ghosts) ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
+- Colliders have `cam` (stops the camera) and `see` (stops the ghost's sight: solid furniture yes, glass / railings no); `solid()` sets `see` from the material.
+- Kneeling: `player.kneel` / `kneelT` (blend 0..1), numbers `KNEEL_*` in `GAME`; works in explore mode too.
 - `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `spread`, `chase` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that

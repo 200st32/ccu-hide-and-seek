@@ -39,7 +39,7 @@ Ghosts don't stack: when patrolling, they pick different areas.
 ## Kneeling (step 7)
 - C toggles kneeling (plus a touch button). Speed 2 m/s, no sprint or jump. Pressing Shift or Space stands up. Not Ctrl.
 - Animations: `Crouch_Idle_Loop` and `Crouch_Fwd_Loop` from `anims.glb`.
-- The camera, the flashlight and the points of the player the ghost can see (about 0.9 and 0.4 m) are lower, so low cover really
+- The camera, the flashlight and the points of the player the ghost can see (about 0.9 and 0.4 m; built as 0.8 and 0.4 so that the 0.96 m FamilyMart counter hides you) are lower, so low cover really
   blocks the ghost's sight.
 - A ghost's sight range is 40% shorter against a kneeling player. It can still catch a kneeling player.
 
@@ -91,6 +91,8 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **Doors:** the ghost opens a closed door on its way and closes it behind it, except in a chase. An open door it left behind is a clue.
 - **Items** are picked up by walking up to them (1.6 m, not through walls). The checklist names both possible places (hidden on phones to save space).
 - **New ghosts** appear at a random indoor place at least 40 m from the player, on another floor. All ghosts share the player's immunity; only the one that caught freezes.
+- **Cover:** solid furniture (counters, shelves, sofas, beds, planters) blocks the ghost's sight, standing or kneeling. Glass, railings and tables with
+  open legs don't. Kneeling also works in explore mode.
 - **Different areas:** a patrolling ghost picks its next place at least 30 m from where the other ghosts are and are going (one floor counts as 16 m). Their ways can still cross.
 - `?countdown=20` in the address makes new ghosts come every 20 s, for trying things out.
 - **Escaping** means walking out through the main doors from inside. Going out another way, or without everything, doesn't count.
