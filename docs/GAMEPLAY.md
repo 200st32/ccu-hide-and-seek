@@ -114,7 +114,11 @@ The ghost and game rules stay separate from rendering, so they can move to the m
   follows the view up to about 60° to each side; the beam always goes where the camera looks.
 - **Batteries:** "full" means 99.5% or more, so a flashlight that has just been switched on doesn't use one up. They lie on the floor inside the building, never in
   doorways or on stairs. The 3 at the start follow the same distance and sight rules.
-- **Darkness:** no working lamp hangs near an item.
+- **E button:** a battery that a full flashlight can't take never blocks a door button. Glass counts as a wall, furniture doesn't.
+- **Beam:** it tilts down further when the player looks down, so that it lights a table right in front of them. Near things get less light, so they don't turn plain white.
+- **Darkness:** no working lamp hangs near an item. Moonlight follows the player: it fades in under the open sky or the glass roof and out indoors (about 1 s).
+  Signs are lit by the flashlight like everything else, and screens hardly glow at night.
+- **Brightness** only changes ghost mode, by up to 1.3 stops either way. The left test symbol is as bright as a wall about 8 m away without the flashlight.
 - **Different areas:** a patrolling ghost picks its next place at least 30 m from where the other ghosts are and are going (one floor counts as 16 m). Their ways can still cross.
 - `?countdown=20` in the address makes new ghosts come every 20 s, for trying things out.
 - **Escaping** means walking out through the main doors from inside. Going out another way, or without everything, doesn't count.

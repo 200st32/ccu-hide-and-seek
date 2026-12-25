@@ -49,6 +49,11 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 #start #pick span{font-size:13px;color:#4a5a4d;margin-right:4px}
 #start #pick button{background:#eef1ec;color:#1d2a1f;padding:8px 18px;min-height:40px;font-size:15px;border:2px solid transparent}
 #start #pick button[aria-pressed="true"]{background:#fff4ef;border-color:#c8553d;color:#c8553d}
+#start #night{margin:16px 0 0;padding:12px 0 0;border:0;border-top:1px solid #dfe5dc}
+#start #night label{display:block;font-size:13px;font-weight:800}
+#start #night p{margin:6px 0 0;font-size:12px;line-height:1.4}
+#brightTest{display:block;width:100%;height:auto;margin:6px 0;border-radius:8px;background:#000}
+#bright{width:100%;height:28px;accent-color:#c8553d;touch-action:pan-x}
 #start a{display:block;margin-top:14px;font-size:13px;color:#2a6e9f}
 #joy{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.6);display:none;pointer-events:none}
 #joy i{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px;border-radius:50%;background:rgba(255,255,255,.7)}
@@ -158,7 +163,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 <div class="hud" id="toast" role="status"></div>
 <pre id="gdbg"></pre>
 <div id="over"><div><h1>遊戲結束 Game over</h1><p>三條命都沒了。<br>The ghost caught you three times.</p><button id="again" type="button">再玩一次 Play again</button> <button id="quit" type="button">離開 Quit</button></div></div>
-<div id="start"><div><h1>中正大學 活動中心</h1><p>Explore all four floors of the Student Activity Center. The main entrance is on 3F. 正門在三樓，小吃街在一樓。</p><div id="pick" role="group" aria-label="Character 角色"><span>角色 Character</span><button type="button" data-sex="m" aria-pressed="true">男 Male</button><button type="button" data-sex="f" aria-pressed="false">女 Female</button></div><button id="go">自由探索 Explore</button><br><button id="goGhost" type="button">鬼模式 Ghost mode</button><a href="index.html">← Whole campus 全校園</a></div></div>
+<div id="start"><div><h1>中正大學 活動中心</h1><p>Explore all four floors of the Student Activity Center. The main entrance is on 3F. 正門在三樓，小吃街在一樓。</p><div id="pick" role="group" aria-label="Character 角色"><span>角色 Character</span><button type="button" data-sex="m" aria-pressed="true">男 Male</button><button type="button" data-sex="f" aria-pressed="false">女 Female</button></div><button id="go">自由探索 Explore</button><br><button id="goGhost" type="button">鬼模式 Ghost mode</button><fieldset id="night"><label for="bright">鬼模式亮度 Ghost mode brightness</label><canvas id="brightTest" width="420" height="116" role="img" aria-label="Brightness test image 亮度測試圖"></canvas><input id="bright" type="range"><p>往左調暗，直到左邊的圖案快要看不見。<br>Turn it down until the left symbol is barely visible.</p></fieldset><a href="index.html">← Whole campus 全校園</a></div></div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -864,7 +869,7 @@ function signV(text, x, y, z, rotY, w, h, bg = '#264d3a', fg = '#fff'){
 function flushSigns(){
   for (const pg of signPages){
     const t = new THREE.CanvasTexture(pg.c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true;
-    const m = new THREE.MeshBasicMaterial({map:t}); NIGHT_DIM.push([m, 0x2a2e36]);
+    const m = new THREE.MeshBasicMaterial({map:t}); NIGHT_DIM.push([m, null]);                 // null: at night it is lit like everything else
     scene.add(new THREE.Mesh(mergeGeometries(pg.geos, false), m));
   }
 }
@@ -1051,6 +1056,7 @@ function propGeo(k){
   g.computeBoundingBox(); const b = g.boundingBox;
   return g.translate(-(b.min.x + b.max.x)/2, -b.min.y, 0).scale(1/(b.max.x - b.min.x), 1/(b.max.y - b.min.y), 1);
 }
+const NIGHT_GLOW = 0.08;                                                 // at night screens, tills and warmers keep this share of their glow
 function flushProps(){
   const M = new THREE.Matrix4(), QQ = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
   const shader = !Q.has('gpu');                                       // the WebGPU build ignores onBeforeCompile: plain colours there
@@ -1061,8 +1067,9 @@ function flushProps(){
       .replace('#include <common>', '#include <common>\nattribute vec2 aTile;\nattribute float aGlow;\nvarying float vGlow;')
       .replace('#include <uv_vertex>', `#include <uv_vertex>\n  vMapUv = aTile + (0.03 + uv*0.94) * vec2(${1/PT_COLS}, ${1/PT_ROWS});\n  vGlow = aGlow;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vGlow;');
+      .replace('#include <common>', '#include <common>\nvarying float vGlow; uniform float uNight;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vGlow * mix(1.0, ${NIGHT_GLOW}, uNight);`);
+    sh.uniforms.uNight = NIGHT_U;
   };
   for (const [k, list] of Object.entries(PROPS)){
     if (!list.length) continue;
@@ -2440,7 +2447,7 @@ diffuseColor.rgb = mix(vec3(0.045, 0.07, 0.022), mix(vec3(0.115, 0.165, 0.05), v
   [['#8fa9b3', 58, 16, 3], ['#75917f', 84, 9, 7], ['#5d7a5a', 100, 4, 60]].forEach(([c, y0, amp, f], k) => { hg.fillStyle = c; hg.beginPath(); hg.moveTo(0, 128);
     for (let x = 0; x <= 2048; x += 2){ const t = x/2048*TAU; hg.lineTo(x, y0 - amp*(Math.sin(t*f + k)*0.5 + Math.sin(t*(f*2 + 1) + k*2)*0.3 + Math.sin(t*(f*5 + 2))*0.2) - (k ? Math.abs(Math.sin(t*(190 + k*70)))*3 : 0)); } hg.lineTo(2048, 128); hg.fill(); });
   const ht = new THREE.CanvasTexture(hc); ht.colorSpace = THREE.SRGBColorSpace; ht.wrapS = THREE.RepeatWrapping;
-  const hills = new THREE.Mesh(new THREE.CylinderGeometry(395, 395, 46, 64, 1, true), new THREE.MeshBasicMaterial({map:ht, transparent:true, side:THREE.BackSide, fog:false, depthWrite:false})); hills.position.y = 20; hills.renderOrder = -1; scene.add(hills); NIGHT_DIM.push([hills.material, 0x0c121d]);
+  const hills = new THREE.Mesh(new THREE.CylinderGeometry(395, 395, 46, 64, 1, true), new THREE.MeshBasicMaterial({map:ht, transparent:true, side:THREE.BackSide, fog:false, depthWrite:false})); hills.position.y = 20; hills.renderOrder = -1; scene.add(hills); NIGHT_DIM.push([hills.material, 0x070b13]);
 }
 
 const TRIS = flush(); flushSigns(); flushProps();
@@ -2937,18 +2944,35 @@ const ITEMS = [
 ];
 
 // ---------- night: moonlight, a flashlight, and a few ceiling lamps that still flicker ----------
-const NIGHT = {sky:0x070b15, fog:[6, 130], env:0.05, moon:[0x8ea6e8, 0.5], hemi:[0x33446a, 0x141821, 0.8], ambient:[0x45557a, 0.22], exposure:1.05,
-  lampShare:0.2, lamp:[0xffdfae, 11, 9], lampLights:3, itemDark:11,                  // share of lamps still working; colour, intensity (cd), reach (m); how many really cast light
-  flash:[0xfff1d8, 130, 32, 0.56], flashDecay:1.5};                      // colour, intensity, reach, half angle
+// Indoors only the faint glow around the player is left; moonlight (hemi, ambient) comes back under the open sky and in the atrium.
+const NIGHT = {sky:0x03050a, fog:[6, 110], env:0.004, moon:[0x8ea6e8, 0.42], exposure:1.05,
+  hemi:[0x33446a, 0x141821], ambient:0x45557a, indoor:[0.03, 0.006], open:[0.65, 0.15],   // colours; [hemisphere, ambient] strength indoors / under the open sky
+  openRate:1.2,                                                          // how fast that changes when walking in or out (1/s), like eyes getting used to it
+  self:[0x9db2da, 1.45, 11.5, 1, 2.1],                                       // faint glow around the player: colour, intensity (cd), reach (m), decay, height (m)
+  lampShare:0.2, lamp:[0xffdfae, 8, 7.5], lampLights:3, itemDark:11,                 // share of lamps still working; colour, intensity (cd), reach (m); how many really cast light
+  flash:[0xfff1d8, 50, 34, 0.56], flashDecay:1.2, flashNear:[2.6, 0.3],                   // colour, intensity, reach, half angle; closer than this (m) the beam is dimmed, down to this share, so near things don't turn plain white
+  bounce:[0xffe9c8, 3, 8, 0.9],                                        // light thrown back from the spot the beam hits: colour, intensity, reach, distance from the surface (m)
+  glass:[0.45, 0.1], window:6,                                           // glass at night: roughness, opacity; window panes this many times rougher. No round reflections that could pass for a ghost's eyes
+  eyeFar:0.035};                                                          // the glow of a ghost's eyes never looks smaller than this (rad)
+// ---------- night brightness (slider on the start screen, remembered) ----------
+const BRIGHT = {min:-1.3, max:1.3, step:0.1, key:'sacBright', symbols:[0.009, 0.035, 0.13]};     // in stops; how bright the three test symbols are in the scene: a wall about 8 m away, 4 m away, in the light
+let bright = (() => { try { const v = parseFloat(localStorage.getItem(BRIGHT.key)); return v >= BRIGHT.min && v <= BRIGHT.max ? v : 0; } catch { return 0; } })();
+const nightExposure = () => NIGHT.exposure*2**bright;
 const flash = {on:true, spot:new THREE.SpotLight(NIGHT.flash[0], 0, NIGHT.flash[2], NIGHT.flash[3], 0.55, NIGHT.flashDecay)};
 const hash = n => { const s = Math.sin(n*127.1)*43758.5453; return s - Math.floor(s); };
 let night = null;
+// share of open sky (or glass roof) above the player: 0 in a room … 1 outside
+function openSky(){
+  const p = player.pos; let n = 0;
+  for (const [a, b] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]){ let free = true; for (let y = p.y + 2; y < L[4] + 3 && free; y += 0.15) free = !solidAt(p.x + a, y, p.z + b, 'see'); n += free; }
+  return n/5;
+}
 function setNight(){
   if (night) return;
   scene.background = new THREE.Color(NIGHT.sky); scene.fog.color.setHex(NIGHT.sky); [scene.fog.near, scene.fog.far] = NIGHT.fog; scene.environmentIntensity = NIGHT.env;
-  sun.color.setHex(NIGHT.moon[0]); sun.intensity = NIGHT.moon[1]; hemi.color.setHex(NIGHT.hemi[0]); hemi.groundColor.setHex(NIGHT.hemi[1]); hemi.intensity = NIGHT.hemi[2];
-  ambient.color.setHex(NIGHT.ambient[0]); ambient.intensity = NIGHT.ambient[1]; renderer.toneMappingExposure = NIGHT.exposure; NIGHT_U.value = 1;
-  for (const [m, c] of NIGHT_DIM) m.color.setHex(c); MAT.lamp.color.setHex(0x15171b);
+  sun.color.setHex(NIGHT.moon[0]); sun.intensity = NIGHT.moon[1]; hemi.color.setHex(NIGHT.hemi[0]); hemi.groundColor.setHex(NIGHT.hemi[1]); ambient.color.setHex(NIGHT.ambient); renderer.toneMappingExposure = nightExposure(); NIGHT_U.value = 1;
+  const lit = new Map(); for (const [m, c] of NIGHT_DIM) if (c === null) lit.set(m, new THREE.MeshStandardMaterial({map:m.map, roughness:.7})); else m.color.setHex(c);
+  scene.traverse(o => { if (lit.has(o.material)) o.material = lit.get(o.material); }); MAT.lamp.color.setHex(0x07080a); [MAT.glass.roughness, MAT.glass.opacity] = NIGHT.glass; MAT.brickWin.roughness = MAT.wallWin.roughness = NIGHT.window;
   document.body.classList.add('night');
   { const p = []; for (let i = 0; i < 500; i++){ const a = hash(i)*TAU, h = 0.12 + hash(i + .5)*0.85, r = Math.sqrt(1 - h*h); p.push(380*r*Math.cos(a), 380*h, 380*r*Math.sin(a)); }          // stars
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xaab8d8, size:1.6, sizeAttenuation:false, fog:false}))); }
@@ -2957,8 +2981,9 @@ function setNight(){
   const glow = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.05, 1), new THREE.MeshBasicMaterial({color:0xffffff}), on.length), M = new THREE.Matrix4(); glow.frustumCulled = false;
   on.forEach((l, i) => { glow.setMatrixAt(i, M.makeScale(l.w + 0.02, 1, l.d + 0.02).setPosition(l.x, l.y - 0.02, l.z)); glow.setColorAt(i, new THREE.Color(1, 1, 1)); }); scene.add(glow);
   const pool = Array.from({length:NIGHT.lampLights}, () => { const p = new THREE.PointLight(NIGHT.lamp[0], 0, NIGHT.lamp[2], 1.6); scene.add(p); return {p, l:null, fade:0}; });
-  scene.add(flash.spot, flash.spot.target);
-  night = {on, glow, pool, buzz:0, col:new THREE.Color()};
+  const self = new THREE.PointLight(NIGHT.self[0], NIGHT.self[1], NIGHT.self[2], NIGHT.self[3]), bounce = new THREE.PointLight(NIGHT.bounce[0], 0, NIGHT.bounce[2], 1.2);
+  scene.add(flash.spot, flash.spot.target, self, bounce);
+  night = {on, glow, pool, self, bounce, hit:6, open:openSky(), openWant:0, openT:0, buzz:0, col:new THREE.Color()};
 }
 // brightness of one lamp now: a good one dips now and then, a bad one stutters and goes dark for a while
 function lampLevel(l, t){
@@ -2977,14 +3002,24 @@ function updateNight(dt, t, near){
     s.p.intensity = s.l ? NIGHT.lamp[1]*s.l.v*s.fade : 0;
   }
   if ((night.buzz -= dt) <= 0){ night.buzz = 0.12; const l = want[0]; if (l?.bad && l.v > 0.5 && away(l) < 9 && Math.random() < 0.5) snd.sound('buzz', soundPlace(l.x, l.y - 1.6, l.z)); }
+  // moonlight under the open sky, only the faint glow around the player indoors
+  if ((night.openT -= dt) <= 0){ night.openT = 0.2; night.openWant = openSky(); }
+  night.open += (night.openWant - night.open)*Math.min(1, dt*NIGHT.openRate);
+  hemi.intensity = NIGHT.indoor[0] + (NIGHT.open[0] - NIGHT.indoor[0])*night.open; ambient.intensity = NIGHT.indoor[1] + (NIGHT.open[1] - NIGHT.indoor[1])*night.open;
+  night.self.position.set(p.x, p.y + NIGHT.self[4] - GAME.KNEEL_LIGHT*player.kneelT, p.z);
   // the beam starts at the flashlight in the hand (at the chest for the box character, or when the hand is inside a wall); it stutters when the ghost is close
   const s = flash.spot, dir = beamDir(), fx = -Math.sin(yaw), fz = -Math.cos(yaw), fit = player.rig?.outfit, bad = near < 9 && hash(Math.floor(t*17)) < 0.22;
   s.position.set(p.x + fx*0.35, p.y + 1.55 - GAME.KNEEL_LIGHT*player.kneelT, p.z + fz*0.35); 
   if (fit && player.rig.raise > 0.5){ const q = fit.tip.getWorldPosition(new THREE.Vector3()); if (!solidAt(q.x, q.y, q.z)) s.position.copy(q); }
   s.target.position.copy(s.position).addScaledVector(dir, 8);
   const left = ghostGame.battery/GAME.BATTERY_S/GAME.BATTERY_LOW, weak = left < 1 ? (GAME.BATTERY_DIM + (1 - GAME.BATTERY_DIM)*left)*(hash(Math.floor(t*13) + 7) < 0.16 + 0.2*(1 - left) ? 0.25 : 1) : 1;   // running low: dimmer, with drop-outs
-  s.intensity = flash.on ? NIGHT.flash[1]*(bad ? 0.3 : 1)*weak : 0;
-  fit?.lens.material.color.setHex(0xfff3d6).multiplyScalar(0.12 + s.intensity/NIGHT.flash[1]*1.6);
+  // where the beam lands: near things get less light (no plain white spots), and the lit spot throws soft light back into the room
+  let hit = 0.3; const q = s.position; while (hit < NIGHT.flash[2]*0.6 && !solidAt(q.x + dir.x*hit, q.y + dir.y*hit, q.z + dir.z*hit, 'see')) hit += 0.15;
+  night.hit += (hit - night.hit)*Math.min(1, dt*14);
+  const power = flash.on ? (bad ? 0.3 : 1)*weak : 0, back = Math.min(NIGHT.bounce[3], night.hit*0.5), found = night.hit < NIGHT.flash[2]*0.55 ? 1 : 0;
+  s.intensity = NIGHT.flash[1]*power*Math.max(NIGHT.flashNear[1], Math.min(1, night.hit/NIGHT.flashNear[0]));
+  night.bounce.position.copy(q).addScaledVector(dir, night.hit - back); night.bounce.position.y += 0.15; night.bounce.intensity = NIGHT.bounce[1]*power*found;
+  fit?.lens.material.color.setHex(0xfff3d6).multiplyScalar(0.12 + power*1.6);
 }
 const flashBtn = document.getElementById('flashBtn');
 function setFlash(on){ flash.on = on; flashBtn.classList.toggle('on', on); flashBtn.setAttribute('aria-pressed', on); }
@@ -3050,7 +3085,7 @@ function animateGhost(o, g, dt, t){
   if (scream) u.tilt.position.x = Math.sin(t*88)*0.018; else u.tilt.position.x = 0;
   u.arms.forEach(([up, lo], i) => { const d = i ? 1 : -1; up.rotation.x = (1 - u.reach)*(-d*s*0.45 - 0.08) + u.reach*(-1.35 + d*s*0.22); up.rotation.z = d*(0.1 + 0.32*u.reach*(scream ? 1.6 : 0.4)); lo.rotation.x = -0.22 - 0.35*u.reach - 0.06*sway; });
   u.keys.rotation.z = s*0.35; u.mouth.scale.set(0.75 + 0.2*u.open, 0.12 + 1.5*u.open, 0.5);
-  const c = frozen ? GHOST_EYE.frozen : angry ? GHOST_EYE.angry : GHOST_EYE.calm; u.eye.color.setHex(c); u.halo.material.color.setHex(c); u.halo.scale.setScalar(angry ? 0.42 : 0.3);
+  const c = frozen ? GHOST_EYE.frozen : angry ? GHOST_EYE.angry : GHOST_EYE.calm; u.eye.color.setHex(c); u.halo.material.color.setHex(c); u.halo.scale.setScalar(Math.max(angry ? 0.42 : 0.3, o.position.distanceTo(camera.position)*NIGHT.eyeFar));
 }
 
 // ---------- game session + HUD ----------
@@ -3073,7 +3108,7 @@ function drawBattery(){
   battEl.className = 'hud ' + (p <= 100*GAME.BATTERY_LOW ? 'low ' : '') + (flash.on ? 'on' : ''); battEl.children[1].firstElementChild.style.width = p + '%'; battEl.lastElementChild.textContent = p + '%';
 }
 function startGhost(){
-  snd.start(); snd.ambience(true); toastT = 0; setNight(); setFlash(true); beatT = 1; myStep = 0;
+  snd.start(); snd.ambience(true); toastT = 0; setNight(); renderer.toneMappingExposure = nightExposure(); setFlash(true); beatT = 1; myStep = 0;
   player.pos.set(...GHOST_START); setKneel(false); Object.assign(player, {kneelT:0, vy:0, onGround:true, speed:0, stamina:1, prep:0, land:0, stepVis:0, heading:SPAWN_YAW - Math.PI});
   yaw = SPAWN_YAW; pitch = 0.28;
   ghostObjs.forEach(o => scene.remove(o));
@@ -3149,6 +3184,19 @@ function updateGhost(dt){
 // Every model stands on y = 0 with its front (or the reader's side) towards +z.
 const itemObjs = [];
 function label(w, h, draw){ const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
+// joins all parts of one model that look the same into one mesh each (a guitar has ~40 parts)
+function joinParts(g){
+  const by = new Map();
+  for (const o of g.children.filter(o => o.isMesh)){
+    o.updateMatrix(); let q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); q.applyMatrix4(o.matrix); if (!q.attributes.uv) q.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(q.attributes.position.count*2), 2));
+    const ms = Array.isArray(o.material) ? o.material : [o.material], runs = ms.length > 1 ? q.groups : [{start:0, count:q.attributes.position.count, materialIndex:0}];
+    for (const r of runs){ const m = ms[r.materialIndex], k = m.map ? m.uuid : [m.color.getHex(), m.roughness, m.metalness, m.side].join(), part = new THREE.BufferGeometry();
+      for (const n of ['position', 'normal', 'uv']){ const a = q.attributes[n]; part.setAttribute(n, new THREE.BufferAttribute(a.array.slice(r.start*a.itemSize, (r.start + r.count)*a.itemSize), a.itemSize)); }
+      if (!by.has(k)) by.set(k, {m, list:[]}); by.get(k).list.push(part); }
+    g.remove(o);
+  }
+  for (const {m, list} of by.values()){ const o = new THREE.Mesh(mergeGeometries(list), m); o.castShadow = o.receiveShadow = true; g.add(o); }
+}
 function makeItem(id){
   const g = new THREE.Group(), B = (a, b, c) => new THREE.BoxGeometry(a, b, c), FONT = '"Noto Sans TC",sans-serif';
   const add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
@@ -3170,7 +3218,7 @@ function makeItem(id){
     const W = mat(0xf2f3f1, {roughness:.45}), GR = mat(0x15803f, {roughness:.5}), K = mat(0x4b5157, {roughness:.5});
     add(B(0.3, 0.205, 0.1), W, 0, 0.1025); add(B(0.304, 0.008, 0.104), K, 0, 0.135); for (const z of [-0.0505, 0.0505]){ add(B(0.1, 0.032, 0.002), GR, 0, 0.068, z); add(B(0.032, 0.1, 0.002), GR, 0, 0.068, z); }
     for (const x of [-0.09, 0.09]) add(B(0.03, 0.03, 0.008), K, x, 0.135, 0.054); for (const x of [-0.05, 0.05]) add(B(0.014, 0.03, 0.02), K, x, 0.218); add(B(0.114, 0.014, 0.02), K, 0, 0.236);
-    const f = face(0.2, 0.036, label(400, 72, (c, w, h) => { c.fillStyle = '#15803f'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '800 44px ' + FONT; c.textAlign = 'center'; c.fillText('急救箱 First Aid', w/2, 52); }), 0); f.rotation.x = Math.PI/2; f.position.set(0, 0.172, 0.0508);
+    const f = face(0.2, 0.036, label(400, 72, (c, w, h) => { c.fillStyle = '#15803f'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '800 44px ' + FONT; c.textAlign = 'center'; c.fillText('急救箱 First Aid', w/2, 52); }), 0); f.rotation.x = Math.PI/2; f.position.set(0, 0.172, 0.0508); joinParts(g);
   } else {                                                               // full-size guitar (97 cm) with a red strap, leaning back by GUITAR_LEAN
     const half = [[0.0, 0], [0.09, 0.006], [0.16, 0.045], [0.188, 0.115], [0.178, 0.185], [0.132, 0.262], [0.122, 0.3], [0.138, 0.36], [0.134, 0.42], [0.095, 0.466], [0.03, 0.482]], s = new THREE.Shape();
     s.moveTo(0, 0); s.splineThru(half.slice(1).map(p => new THREE.Vector2(...p))); s.lineTo(-0.03, 0.482); s.splineThru(half.slice(1, -1).reverse().map(([x, y]) => new THREE.Vector2(-x, y))); s.lineTo(0, 0);
@@ -3183,7 +3231,7 @@ function makeItem(id){
     const curve = new THREE.CatmullRomCurve3([[0.0, 0.835, 0.099], [-0.045, 0.72, 0.108], [-0.092, 0.52, 0.112], [-0.112, 0.34, 0.106], [-0.09, 0.16, 0.106], [-0.02, 0.012, 0.099]].map(p => new THREE.Vector3(...p))), pos = [], ix = [], N = 40;
     for (let i = 0; i <= N; i++){ const p = curve.getPoint(i/N), t = curve.getTangent(i/N), l = Math.hypot(t.x, t.y), nx = -t.y/l*0.021, ny = t.x/l*0.021; pos.push(p.x - nx, p.y - ny, p.z, p.x + nx, p.y + ny, p.z); if (i < N) ix.push(i*2, i*2 + 1, i*2 + 2, i*2 + 1, i*2 + 3, i*2 + 2); }
     const strap = new THREE.BufferGeometry(); strap.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); strap.setIndex(ix); strap.computeVertexNormals(); add(strap, mat(0xc41e2a, {side:THREE.DoubleSide, roughness:.8}));
-    const lean = new THREE.Group(); lean.add(...g.children.slice()); lean.rotation.x = -GUITAR_LEAN; g.add(lean);
+    joinParts(g); const lean = new THREE.Group(); lean.add(...g.children.slice()); lean.rotation.x = -GUITAR_LEAN; g.add(lean);
   }
   scene.add(g); return g;
 }
@@ -3198,8 +3246,9 @@ function showItems(){ ghostGame.items.forEach((it, i) => { const o = itemObjs[i]
 // batteries: 6 V lantern batteries on the floor. They sparkle only while the beam is on them.
 const batteryObjs = [], _v = new THREE.Vector3(), _w = new THREE.Vector3();
 function animateItems(dt, t){
-  const F = flash.spot;
-  ghostGame.batteries.forEach((b, i) => { const o = batteryObjs[i] ??= makeBattery(), g = o.userData.glint; o.visible = true; o.position.set(b.x, b.y, b.z); o.rotation.y = b.x*7;
+  const F = flash.spot, far = p => Math.abs(p.y - camera.position.y) > 7 || Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > PROP_FAR;      // not drawn beyond this, like the props
+  itemObjs.forEach((o, i) => { const it = ghostGame.items[i]; o.visible = !it.found && !far(it.spot); });
+  ghostGame.batteries.forEach((b, i) => { const o = batteryObjs[i] ??= makeBattery(), g = o.userData.glint; o.visible = !far(b); o.position.set(b.x, b.y, b.z); o.rotation.y = b.x*7;
     _v.set(b.x, b.y + 0.1, b.z).sub(F.position); const d = _v.length(), lit = F.intensity > 0 && d < GAME.BATTERY_GLINT && _v.angleTo(_w.copy(F.target.position).sub(F.position)) < F.angle && ghostWorld.sees(F.position, {x:b.x, y:b.y + 0.1, z:b.z});
     o.userData.lit += ((lit ? 1 : 0) - o.userData.lit)*Math.min(1, dt*12); const k = Math.max(0, Math.sin(t*3.1 + b.z))**5, f = o.userData.lit; g.visible = f > 0.02; g.material.opacity = f*(0.25 + 0.75*k); g.scale.setScalar(0.12 + 0.3*k); });
   for (let i = ghostGame.batteries.length; i < batteryObjs.length; i++) batteryObjs[i].visible = false;
@@ -3208,6 +3257,7 @@ function makeBattery(){
   const g = new THREE.Group(), add = (geo, m, y, x = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, 0); o.castShadow = o.receiveShadow = true; g.add(o); }, B = (a, b, c) => new THREE.BoxGeometry(a, b, c), steel = mat(0xc9ccd0, {roughness:.3, metalness:.8});
   add(B(0.067, 0.072, 0.067), mat(0x23262b, {roughness:.4}), 0.036); add(B(0.0675, 0.03, 0.0675), mat(0xe0a326, {roughness:.4}), 0.087); add(B(0.064, 0.004, 0.064), mat(0x23262b), 0.104);
   for (const x of [-0.015, 0.015]) add(new THREE.CylinderGeometry(0.004, 0.009, 0.02, 10), steel, 0.115, x);
+  joinParts(g);
   const tex = label(64, 64, x => { for (const [w, h] of [[30, 2.2], [2.2, 30], [7, 7]]){ const r = x.createRadialGradient(0, 0, 0, 0, 0, 1); r.addColorStop(0, 'rgba(255,250,230,1)'); r.addColorStop(1, 'rgba(255,225,150,0)'); x.save(); x.translate(32, 32); x.scale(w, h); x.fillStyle = r; x.fillRect(-1, -1, 2, 2); x.restore(); } });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true})); s.position.y = 0.12; g.add(s); g.userData.glint = s; g.userData.lit = 0; scene.add(g); return g;
 }
@@ -3397,6 +3447,13 @@ document.getElementById('go').addEventListener('click', () => {
   start(); yaw = SPAWN_YAW; lockMouse(); canvas.focus();
 });
 
+// brightness test image: three little ghosts, drawn as bright as the night scene shows them (same exposure and tone curve)
+{ const cv = document.getElementById('brightTest'), sl = document.getElementById('bright'), g = cv.getContext('2d');
+  const shown = v => { v *= nightExposure()/0.6; v = Math.max(0, (v*(v + 0.0245786) - 0.000090537)/(v*(0.983729*v + 0.432951) + 0.238081)); return Math.round(255*(v <= 0.0031308 ? 12.92*v : 1.055*v**(1/2.4) - 0.055)); };
+  const draw = () => { g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+    BRIGHT.symbols.forEach((v, i) => { const c = shown(v), x = cv.width*(i + 0.5)/3, y = 62, r = 30; g.fillStyle = `rgb(${c},${c},${c})`; g.beginPath(); g.arc(x, y - 8, r, Math.PI, 0); g.lineTo(x + r, y + 36); for (let k = 0; k < 3; k++) g.quadraticCurveTo(x + r - (k*2 + 0.5)*r/3 - 2, y + 20, x + r - (k + 1)*2*r/3, y + 36); g.fill(); g.fillStyle = '#000'; for (const s of [-1, 1]){ g.beginPath(); g.arc(x + s*11, y - 8, 5, 0, TAU); g.fill(); } }); };
+  Object.assign(sl, {min:BRIGHT.min, max:BRIGHT.max, step:BRIGHT.step}); sl.value = bright; draw();
+  sl.addEventListener('input', () => { bright = +sl.value; draw(); try { localStorage.setItem(BRIGHT.key, bright); } catch {} }); }
 document.getElementById('goGhost').addEventListener('click', () => {
   if (MOBILE) document.documentElement.requestFullscreen?.({navigationUI:'hide'})?.catch?.(() => {});
   snd.start(); lockMouse(); beginGhost(); canvas.focus();

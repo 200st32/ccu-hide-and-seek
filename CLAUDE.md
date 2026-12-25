@@ -136,16 +136,22 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - `sac.html` "GHOST MODE" section: model, HUD, session (`startGhost`, `updateGhost`). `?ghost` starts it directly, `?ghostdebug` shows state, cone, path, waypoints.
 - Waypoints (`layNav`): seeds = points of the `?test` routes (`testRoutes()`) + both sides of every doorway (`OPENINGS`, filled by `wallLine`), then a 3.5 m
   grid spreads over everything walkable (~4,300 nodes, ~1 s; laid in slices behind the start screen). Nothing to maintain by hand when rooms change.
-- Item spots: `ITEMS` (`roomSpot(name, u, v, h)` = a room's local frame from `ROOMS`).
+- Item spots: `ITEMS` (`roomSpot(name, u, v, h, du, dv)` = a room's local frame from `ROOMS`; x, y, z = the point the item rests on, `rot` = where its front looks). `TABLE_FREE` keeps a corner of club tables clear.
+  Models: `makeItem` (real size, `joinParts` merges them). `testItemPlaces` (in `?test=items`) raycasts the drawn scene: resting, nothing cutting in, not hidden.
+- Club names: `CLUBS` needs one name per club room (43 now), otherwise an error is logged and `?test` fails.
+- Picking up: `game.target(player)` = what the E button is for, `pick: id` in the player = take it (checked again in the rules). `useUI` chooses between door and item by view angle.
+  Colliders have `wall` (nothing can be picked up through it: walls, doors, glass).
 - `web/ghost-sound.js`: every sound made with Web Audio (no files). `soundPlace(x, y, z)` gives pan / volume / muffling.
 - Night (`NIGHT` constants, `setNight`, `updateNight`): only in ghost mode, explore stays daytime. One shadowless SpotLight (flashlight) + 3 PointLights that move to the
-  nearest still-working ceiling lamps (`LAMPS`). New lights = new shaders: `beginGhost` compiles them behind a "Loading" label. Unlit materials must be added to `NIGHT_DIM`.
+  nearest still-working ceiling lamps (`LAMPS`) + `self` (faint glow round the player) + `bounce` (where the beam lands). `openSky()` = share of open sky above the player, blends `indoor` / `open` moonlight.
+  Brightness slider: `BRIGHT`, stored in localStorage `sacBright`. New lights = new shaders: `beginGhost` compiles them behind a "Loading" label. Unlit materials must be added to `NIGHT_DIM` (a colour, or null = lit like everything else at night).
+- Darker night + real items vs. before (3 ghosts, uncapped, 1280×760, atrium / 麗文 2F): ~985 / ~950 → ~900 / ~915 fps.
 - New student models vs. the old ones (3 ghosts, uncapped, 1280×760, atrium close-up): ~990 → ~920 fps. Screenshots in `docs/screenshots/`.
 - `?ghost&bench=…` spawns all 3 ghosts; `?countdown=20` shortens the countdown. Night scene, RTX 4060 Ti: 200 fps with vsync (200 Hz); uncapped (measured with two ghosts) ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
 - Colliders have `cam` (stops the camera) and `see` (stops the ghost's sight: solid furniture yes, glass / railings no); `solid()` sets `see` from the material.
 - Kneeling: `player.kneel` / `kneelT` (blend 0..1), numbers `KNEEL_*` in `GAME`; works in explore mode too.
 - Battery rules are in `ghost-game.js` (`BATTERY_*`, `power`, `placeBattery`); batteries lie on waypoints with a `floor` number (grid waypoints, not doorways / stairs).
-  `ITEM_SEEN` = how far items show with the light off / on; `NIGHT.itemDark` keeps working lamps away from items.
+  `NIGHT.itemDark` keeps working lamps away from items.
 - `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `spread`, `chase`, `look` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that
