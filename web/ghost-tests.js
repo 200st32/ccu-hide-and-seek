@@ -5,13 +5,14 @@ import { GAME, createGame, buildNav } from './ghost-game.js';
 export function fieldWorld(walls = [], bushes = []){
   const hit = (x, z, r) => walls.some(w => x > w[0] - r && x < w[2] + r && z > w[1] - r && z < w[3] + r);
   const line = (a, b, r) => { const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z)/0.1)); for (let i = 0; i <= n; i++) if (hit(a.x + (b.x - a.x)*i/n, a.z + (b.z - a.z)*i/n, r)) return false; return true; };
-  return {exitSide:(x, y, z) => x > 30 && x < 33 ? 'in' : x >= 33 && x < 36 ? 'out' : null, inArea:(x, y, z) => Math.abs(x) < 40 && Math.abs(z) < 40, sees:(a, b) => line(a, b, 0), walkable:(a, b) => line(a, b, 0.3),
+  return {exitSide:(x, y, z) => x > 30 && x < 33 ? 'in' : x >= 33 && x < 36 ? 'out' : null, inArea:(x, y, z) => Math.abs(x) < 40 && Math.abs(z) < 40, sees:(a, b) => line(a, b, 0), reaches:(a, b) => line(a, b, 0), walkable:(a, b) => line(a, b, 0.3),
     bushAt:(x, y, z) => { const i = bushes.findIndex(b => Math.hypot(x - b[0], z - b[1]) < b[2]); return i < 0 ? null : i; },
     move:(p, dx, dz) => { if (!hit(p.x + dx, p.z, 0.3)) p.x += dx; if (!hit(p.x, p.z + dz, 0.3)) p.z += dz; }};
 }
 export function runRuleTests(){
   const out = [], check = (name, ok, info = '') => out.push([ok, 'Rule: ' + name, info]);
   const DT = 1/60;
+  const take = (game, pl) => { const t = game.target(pl); return t ? game.update(DT, {...pl, pick:t.id}) : []; };          // press the button, if there is one
   function setup({walls, bushes, at = [0, 0, 10], light = true, heading = 0} = {}){
     const world = fieldWorld(walls, bushes), nodes = []; for (let x = -30; x <= 30; x += 10) for (let z = -30; z <= 30; z += 10) if (world.walkable({x, z}, {x, z})) nodes.push({x, y:0, z});
     const pl = {x:at[0], y:at[1], z:at[2], light}, game = createGame({world, nav:buildNav(world, nodes, 15), player:pl, rng:() => 0.37}), g = game.addGhost({x:0, y:0, z:0});
@@ -62,21 +63,24 @@ export function runRuleTests(){
     check('each item uses 1 of its 2 spots, both come up', both.size === 10);
     const game = play(5), log = [], walk = (x, z) => { const a = {...at}; for (let i = 1; i <= 60; i++){ at = {x:a.x + (x - a.x)*i/60, y:0, z:a.z + (z - a.z)*i/60, light:true}; log.push(...game.update(1/10, at)); } }; let at = {x:0, y:0, z:0};
     walk(32, 0); walk(35, 0); check('leaving without all 5 items does not win', game.status === 'playing' && log.some(e => e.type === 'notyet' && e.missing === 5)); walk(35, 8); walk(20, 8);
-    for (const it of game.items){ walk(it.spot.x, 0); const n = game.items.filter(i => i.found).length; walk(it.spot.x, it.spot.z - Math.sign(it.spot.z)*1.7); if (game.items.filter(i => i.found).length !== n) log.push({type:'early'}); walk(it.spot.x, it.spot.z + (Math.abs(it.spot.x + 5) < 0.1 && it.spot.z > 0 ? 1 : -Math.sign(it.spot.z)*1.3)); walk(it.spot.x, 0); }
-    check('items are picked up within 1.6 m, once each', log.filter(e => e.type === 'item').length === 5 && log.filter(e => e.type === 'allfound').length === 1 && !log.some(e => e.type === 'early'));
+    for (const it of game.items){ walk(it.spot.x, 0); const n = game.items.filter(i => i.found).length, side = Math.sign(it.spot.z), wall = Math.abs(it.spot.x + 5) < 0.1 && side > 0; walk(it.spot.x, it.spot.z - side*1.7); if (game.target(at)) log.push({type:'early'}); if (wall){ walk(it.spot.x, it.spot.z - 1.5); if (game.target(at)) log.push({type:'early'}); }
+      walk(it.spot.x, it.spot.z + (wall ? 1 : -side*1.3)); const to = wall ? Math.PI : side > 0 ? 0 : Math.PI, see = deg => !!game.target({...at, look:to + deg*Math.PI/180}); if (!see(45) || !see(-45) || see(55) || see(180)) log.push({type:'angle'});
+      if (game.items.filter(i => i.found).length !== n) log.push({type:'auto'}); log.push(...take(game, at)); walk(it.spot.x, 0); }
+    check('pick-up button: within 1.6 m, not through a wall', log.filter(e => e.type === 'item').length === 5 && log.filter(e => e.type === 'allfound').length === 1 && !log.some(e => e.type === 'early'));
+    check('pick-up button: only when looking at it (45° yes, 55° no)', !log.some(e => e.type === 'angle')); check('nothing is picked up by itself', !log.some(e => e.type === 'auto'));
     walk(38, 0) ; const fast = game.status; check('all 5 items + out through the exit = win', fast === 'won' && log.at(-1).type === 'won'); }
-  { const s = setup({at:[0, 0, 5]}); s.game.items = [{id:'a', spot:{x:0, y:0.8, z:5}, found:false}]; s.run(3); check('caught: collected items are kept', s.game.lives < GAME.LIVES && s.game.items[0].found); }
+  { const s = setup({at:[0, 0, 5]}); s.game.items = [{id:'a', spot:{x:0, y:0.8, z:5}, found:false}]; s.log.push(...take(s.game, s.pl)); s.run(3); check('caught: collected items are kept', s.game.lives < GAME.LIVES && s.game.items[0].found); }
   { const world = fieldWorld([[-1, -40, 1, 40]]), nodes = []; for (const y of [0, 4, 8, 12]) for (let x = -35; x <= 35; x += 5) for (let z = -35; z <= 35; z += 5) if (Math.abs(x) > 2) nodes.push({x, y, z, floor:y/4});
     let s = 11; const pl = {x:-30, y:0, z:0, light:true}, game = createGame({world, nav:{nodes, links:nodes.map(() => [])}, player:pl, rng:() => (s = s*16807 % 2147483647)/2147483647}), log = []; let T = 0;
     const run = n => { for (let t = 0; t < n - 1e-9; t += DT){ T += DT; for (const e of game.update(DT, pl)) log.push({...e, t:T}); } }, at = n => log.find(e => e.type === n)?.t, floors = () => new Set(game.batteries.map(b => b.floor)).size;
     check('3 batteries at the start, on different floors', game.batteries.length === 3 && floors() === 3);
     const first = game.batteries[0], go = b => Object.assign(pl, {x:b.x, y:b.y, z:b.z}), home = {...pl};
-    pl.light = false; go(first); run(0.1); check('a full flashlight leaves the battery there', game.batteries.length === 3 && game.battery === 120); go(home); run(5); const same = game.battery;
+    pl.light = false; go(first); const press = () => { for (const e of take(game, pl)) log.push({...e, t:T}); }, says = game.target(pl); press(); check('a full flashlight leaves the battery there', says?.full === true && game.batteries.length === 3 && game.battery === 120); go(home); run(5); const same = game.battery;
     pl.light = true; run(30); check('the battery drains only while the light is on', same === 120 && Math.abs(game.battery - 90) < 0.1, `${game.battery.toFixed(1)} s left after 30 s of light`);
-    go(first); run(DT*2); check('a battery adds 60 s, up to full', game.batteries.length === 2 && game.battery > 119.9 && game.battery <= 120); go(home);
+    go(first); run(DT*2); const auto = game.batteries.length !== 3; press(); check('a battery adds 60 s, up to full, and only with the button', !auto && game.batteries.length === 2 && game.battery > 119.9 && game.battery <= 120); go(home);
     pl.light = false; run(29.5); const before = game.batteries.length; run(1); check('a new battery comes 30 s later, on a free floor', before === 2 && game.batteries.length === 3 && floors() === 3);
     const t0 = T; pl.light = true; log.length = 0; run(122); check('low at 24 s left, empty after 120 s of light', Math.abs(at('batterylow') - t0 - 96) < 0.2 && Math.abs(at('batteryempty') - t0 - 120) < 0.2 && game.battery === 0, `${(at('batterylow') - t0).toFixed(1)} s, ${(at('batteryempty') - t0).toFixed(1)} s`);
-    let bad = 0, n = 0; for (let k = 0; k < 60; k++){ const b = game.batteries[k % 3]; if (!b) { bad++; break; } go(b); game.battery = 10; pl.light = false; run(DT*2); Object.assign(pl, {x:(k*7 % 60) - 30.5, y:(k % 4)*4, z:(k*13 % 60) - 30}); const old = new Set(game.batteries); game.respawn = [DT/2]; run(DT*2); for (const c of game.batteries) if (!old.has(c)){ n++; if (Math.hypot(c.x - pl.x, c.y - pl.y, c.z - pl.z) < 25 || world.sees({x:pl.x, z:pl.z}, c)) bad++; } if (game.batteries.length > 3 || floors() !== game.batteries.length) bad++; if (game.batteries.length < 3){ run(1); } }
+    let bad = 0, n = 0; for (let k = 0; k < 60; k++){ const b = game.batteries[k % 3]; if (!b) { bad++; break; } go(b); game.battery = 10; pl.light = false; run(DT*2); press(); Object.assign(pl, {x:(k*7 % 60) - 30.5, y:(k % 4)*4, z:(k*13 % 60) - 30}); const old = new Set(game.batteries); game.respawn = [DT/2]; run(DT*2); for (const c of game.batteries) if (!old.has(c)){ n++; if (Math.hypot(c.x - pl.x, c.y - pl.y, c.z - pl.z) < 25 || world.sees({x:pl.x, z:pl.z}, c)) bad++; } if (game.batteries.length > 3 || floors() !== game.batteries.length) bad++; if (game.batteries.length < 3){ run(1); } }
     check('new batteries: 25 m away, out of sight, never two on a floor', !bad && n > 30, `${n} placed, ${bad} bad`); }
   return out;
 }

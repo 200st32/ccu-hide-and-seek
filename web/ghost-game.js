@@ -2,19 +2,22 @@
 // can run on the multiplayer server. The caller passes in a `world` that answers questions about the building:
 //   inArea(x, y, z)            may the ghost be here? (also: does it care about a player who is here?)
 //   sees(a, b)                 is the straight line between two points free of walls?
+//   reaches(a, b)              … free of walls and glass? (furniture doesn't count: for picking things up)
 //   bushAt(x, y, z)            id of the bush covering this spot, or null
 //   move(p, dx, dz, climb)     move body p with collision, following the floor (climb: may also get onto counters, planters …)
 //   walkable(a, b, climb)      can a body walk straight from a to b? (closed doors don't count: the ghost opens them)
 //   exitSide(x, y, z)          'in' just inside the exit doorway, 'out' just outside it, else null
 //   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
+// The player is {x, y, z, light, kneel, look, pick}: look = heading of the view, pick = id of the thing to pick up now (from game.target).
 
 export const GAME = {
   LIVES: 3,
   COUNTDOWN_S: 300, MAX_GHOSTS: 3,             // at 0:00 one more ghost appears and the countdown restarts, until there are this many
   SPAWN_MIN_DIST: 40, SPAWN_FLOOR_GAP: 3,      // it appears at least this far away and this much higher / lower than the player
   PATROL_SPREAD: 30,                           // patrolling ghosts keep this far from each other's place and destination (1 m of height = FLOOR_WEIGHT m)
-  PICK_DIST: 1.6, PICK_DY: 1.8,                // items are picked up by walking up to them (and seeing them)
+  PICK_DIST: 1.6, PICK_DY: 1.8,                // items and batteries can be picked up from this close …
+  PICK_ANGLE_DEG: 50, PICK_CLOSE: 0.5,         // … when the player looks at them within this angle (seen from above), or stands right on top of them
   // ghost movement
   PATROL_SPEED: 3, CHASE_SPEED: 8.25,          // m/s (player: jog 4.5, sprint 7.5)
   TURN_STOP_DEG: 60, TURN_STOP_S: 1,           // in a chase, a sharper turn than this stops it for this long
@@ -28,8 +31,8 @@ export const GAME = {
   KNEEL_CAM: 0.6, KNEEL_LIGHT: 0.6, KNEEL_BLEND: 9,          // camera and flashlight come down this far (m); how fast (1/s)
   // flashlight battery
   BATTERY_S: 120, BATTERY_ADD_S: 60, BATTERY_LOW: 0.2, BATTERY_FULL: 0.995,   // seconds of light; one battery adds; dim below this share; counts as full from here
-  BATTERY_COUNT: 3, BATTERY_RESPAWN_S: 30, BATTERY_MIN_DIST: 25, BATTERY_PICK: 1.3,   // batteries lying around, each on its own floor; pick-up distance
-  BATTERY_GLINT: 8, BATTERY_DIM: 0.3,          // glint visible within this distance (m); brightness left when almost empty
+  BATTERY_COUNT: 3, BATTERY_RESPAWN_S: 30, BATTERY_MIN_DIST: 25,   // batteries lying around, each on its own floor
+  BATTERY_GLINT: 10, BATTERY_DIM: 0.3,         // sparkles in the beam up to this distance (m); brightness left when almost empty
   // reactions
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
   PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
@@ -217,12 +220,13 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
   };
 
   // a new battery: on a floor that has none, far from the player and out of their sight. Every waypoint can be walked to.
+  let made = 0;
   function placeBattery(pl){
     const eyes = [GAME.EYE_PLAYER[0], GAME.EYE_PLAYER[0] + 1].map(h => ({x:pl.x, y:pl.y + h, z:pl.z}));
     const ok = nav.nodes.filter(n => n.floor != null && !game.batteries.some(b => b.floor === n.floor) && dist3(n, pl) >= GAME.BATTERY_MIN_DIST);
     for (let k = 0; k < 40 && ok.length; k++){
       const n = ok[Math.floor(rng()*ok.length)];
-      if (!eyes.some(e => world.sees(e, {x:n.x, y:n.y + 0.2, z:n.z}))){ game.batteries.push({x:n.x, y:n.y, z:n.z, floor:n.floor}); return true; }
+      if (!eyes.some(e => world.sees(e, {x:n.x, y:n.y + 0.2, z:n.z}))){ game.batteries.push({id:'battery' + ++made, x:n.x, y:n.y, z:n.z, floor:n.floor}); return true; }
     }
     return false;
   }
@@ -232,19 +236,34 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
       if (was > low && game.battery <= low) emit('batterylow');
       if (game.battery <= 0) emit('batteryempty');
     }
-    if (game.battery < GAME.BATTERY_FULL*GAME.BATTERY_S){                  // a full flashlight leaves batteries where they are
-      const i = game.batteries.findIndex(b => flat(b, pl) <= GAME.BATTERY_PICK && Math.abs(b.y - pl.y) < GAME.PICK_DY && world.sees({x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}, {x:b.x, y:b.y + 0.3, z:b.z}));
-      if (i >= 0){ game.batteries.splice(i, 1); game.battery = Math.min(GAME.BATTERY_S, game.battery + GAME.BATTERY_ADD_S); game.respawn.push(GAME.BATTERY_RESPAWN_S); emit('battery', null, {left:game.battery}); }
-    }
     game.respawn = game.respawn.map(t => t - dt).filter(t => t > 0 || !placeBattery(pl));   // no good place right now: try again next time
   }
-  // items and the exit. Winning = walking out through the exit doorway (from inside to outside) with everything.
-  function goals(pl){
-    for (const it of game.items) if (!it.found && flat(pl, it.spot) <= GAME.PICK_DIST && Math.abs(pl.y - it.spot.y) <= GAME.PICK_DY
-      && world.sees({x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}, {x:it.spot.x, y:it.spot.y + 0.25, z:it.spot.z})){
-      it.found = true; emit('item', null, {id:it.id});
+  // The item or battery the player can pick up now: close enough, roughly in view, no wall between. The one nearest the middle of the view
+  // wins; a battery the full flashlight can't take ({full: true}) comes last.
+  function target(pl){
+    const full = game.battery >= GAME.BATTERY_FULL*GAME.BATTERY_S, eye = {x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}; let best = null;
+    const look = (kind, id, p, full) => {
+      const d = flat(pl, p); if (d > GAME.PICK_DIST || Math.abs(pl.y - p.y) > GAME.PICK_DY) return;
+      const angle = d < GAME.PICK_CLOSE || pl.look == null ? 0 : Math.abs(wrap(dirTo(pl, p) - pl.look)); if (angle > GAME.PICK_ANGLE_DEG*DEG) return;
+      if (best && (full - best.full || angle - best.angle || d - best.d) >= 0) return;
+      if (world.reaches(eye, {x:p.x, y:p.y + 0.15, z:p.z})) best = {kind, id, full, angle, d};
+    };
+    for (const it of game.items) if (!it.found) look('item', it.id, it.spot, false);
+    for (const b of game.batteries) look('battery', b.id, b, full);
+    return best;
+  }
+  game.target = target;
+  function pickUp(pl){
+    const at = target(pl); if (!at || at.id !== pl.pick || at.full) return;                 // checked again here: the client only says what it wants
+    if (at.kind === 'battery'){
+      game.batteries = game.batteries.filter(b => b.id !== at.id); game.battery = Math.min(GAME.BATTERY_S, game.battery + GAME.BATTERY_ADD_S); game.respawn.push(GAME.BATTERY_RESPAWN_S); emit('battery', null, {left:game.battery});
+    } else {
+      game.items.find(i => i.id === at.id).found = true; emit('item', null, {id:at.id});
       if (game.items.every(i => i.found)) emit('allfound');
     }
+  }
+  // the exit. Winning = walking out through the exit doorway (from inside to outside) with everything.
+  function goals(pl){
     const side = world.exitSide?.(pl.x, pl.y, pl.z) ?? null, left = game.side === 'in' && side === 'out'; game.side = side;
     if (left && game.items.length){ if (game.items.every(i => i.found)){ game.status = 'won'; emit('won'); } else emit('notyet', null, {missing:game.items.filter(i => !i.found).length}); }
   }
@@ -286,6 +305,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     if (dt > 0) for (let i = 1; i <= n && game.status === 'playing'; i++){
       const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light, kneel:pl.kneel});
     }
+    if (pl.pick != null && game.status === 'playing') pickUp(pl);
     return game.events;
   };
   return game;

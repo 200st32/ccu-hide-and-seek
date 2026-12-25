@@ -33,7 +33,10 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 #help kbd{display:inline-block;min-width:22px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.22);text-align:center;font:inherit;font-weight:800}
 #stam{bottom:18px;left:50%;transform:translateX(-50%);width:200px;height:10px;border-radius:6px;background:rgba(0,0,0,.35);overflow:hidden}
 #doorBtn{position:fixed;left:50%;bottom:calc(44px + env(safe-area-inset-bottom));transform:translateX(-50%);display:none;z-index:3;font:800 15px "Noto Sans TC",sans-serif;padding:10px 18px;min-height:44px;border:2px solid rgba(255,255,255,.8);border-radius:999px;background:rgba(20,30,25,.7);color:#fff;cursor:pointer;touch-action:none}
-#doorBtn kbd{display:inline-block;margin-left:6px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.25);font:inherit}
+#doorBtn.full{opacity:.75;border-style:dashed;cursor:default}
+.touch #doorBtn kbd{display:none}
+@media(orientation:landscape){.touch #doorBtn{bottom:calc(84px + env(safe-area-inset-bottom))}}
+#doorBtn kbd{display:inline-block;margin-right:4px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.25);font:inherit}
 #stam i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#ffd34d,#ff9a3c);transition:width .1s}
 #info{right:calc(14px + env(safe-area-inset-right));bottom:10px;font-size:11px;opacity:.85;text-align:right}
 #start{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;background:rgba(18,40,30,.55);z-index:5;padding:16px}
@@ -136,9 +139,9 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 <div class="hud" id="title"><b>中正大學 · 活動中心</b><span>Student Activity Center · step 2 (one building)</span></div>
 <div class="hud" id="where"><i id="flr">3F</i><span id="place">正門 Main Entrance</span></div>
 <canvas class="hud" id="mini" width="500" height="312"></canvas>
-<div class="hud" id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>C</kbd> kneel 蹲下<br>Move mouse to look &nbsp; Scroll to zoom &nbsp; <span id="lock">Click to lock mouse</span><span id="help2"><br><kbd>F</kbd> 手電筒 flashlight &nbsp; <kbd>E</kbd> 門 door &nbsp; <kbd>M</kbd> 聲音 sound</span></div>
+<div class="hud" id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>C</kbd> kneel 蹲下<br>Move mouse to look &nbsp; Scroll to zoom &nbsp; <span id="lock">Click to lock mouse</span><span id="help2"><br><kbd>F</kbd> 手電筒 flashlight &nbsp; <kbd>E</kbd> 撿起／開門 pick up / door &nbsp; <kbd>M</kbd> 聲音 sound</span></div>
 <div class="hud" id="stam"><i></i></div>
-<button id="doorBtn" type="button">開門 Open door <kbd>E</kbd></button>
+<button id="doorBtn" type="button"></button>
 <div class="hud" id="info"></div>
 <div id="joy"><i></i></div>
 <button id="kneelBtn" type="button" aria-label="蹲下 Kneel" aria-pressed="false">蹲下<br>Kneel</button>
@@ -599,7 +602,8 @@ function sectorPts(cx, cz, r0, r1, a0, a1, n = 3){   // annular sector polygon
 
 // ---------- colliders ----------
 // Every solid is a vertical prism: polygon footprint (+ optional holes) between y0 and y1,
-// or y0 .. top(x,z) for ramps/stairs. cam: stops the camera; see: stops the ghost's sight (solid furniture does, glass and railings don't). The player is a cylinder (radius R, height HEAD) that can step up STEP.
+// or y0 .. top(x,z) for ramps/stairs. cam: stops the camera; see: stops the ghost's sight (solid furniture does, glass and railings don't);
+// wall: nothing can be picked up through it (walls, doors, shop windows). The player is a cylinder (radius R, height HEAD) that can step up STEP.
 const R = 0.35, HEAD = 1.8, STEP = 0.5, SNAP = 0.6;
 const cols = [];
 const polyBox = pts => { let x0=1e9, z0=1e9, x1=-1e9, z1=-1e9; for (const [x,z] of pts){ if (x<x0)x0=x; if (x>x1)x1=x; if (z<z0)z0=z; if (z>z1)z1=z; } return {x0, z0, x1, z1}; };
@@ -627,7 +631,7 @@ function gridAdd(c){ const b = c.box; for (let i = cellX(b.x0-1); i <= cellX(b.x
 const near = (x, z) => grid[cellZ(z)*GW + cellX(x)];
 
 function col(p, y0, y1, o = {}){
-  const c = {p, y0, y1, holes:o.holes || null, top:o.top || null, cam:o.cam !== false, see:o.see ?? o.cam !== false, box:polyBox(p)};
+  const c = {p, y0, y1, holes:o.holes || null, top:o.top || null, cam:o.cam !== false, see:o.see ?? o.cam !== false, wall:o.wall ?? o.cam !== false, box:polyBox(p)};
   cols.push(c); gridAdd(c); return c;
 }
 function inside(c, x, z){
@@ -641,7 +645,7 @@ function closestOn(c, x, z){ const best = [0, 0, Infinity]; closestOnRing(x, z, 
 // building blocks: geometry + collider together
 function solid(p, y0, y1, key, o = {}){
   if (key) put(prismGeo(p, y0, y1, o.holes), key, o.cast !== false);
-  if (!o.noCol) col(p, y0, y1, {...o, see:o.see ?? (key ? !/glass|rail/i.test(key) : o.cam !== false)});
+  if (!o.noCol) col(p, y0, y1, {...o, see:o.see ?? (key ? !/glass|rail/i.test(key) : o.cam !== false), wall:o.wall ?? (o.cam !== false || /glass/i.test(key ?? ''))});
 }
 const boxS = (x0, z0, x1, z1, y0, y1, key, o) => solid(rect(x0, z0, x1, z1), y0, y1, key, o);
 function wseg(ax, az, bx, bz, y0, y1, key, t = WT, o = {}){        // straight wall segment of thickness t
@@ -1403,6 +1407,7 @@ let clubI = 0;
 const club = (o = {}) => { const i = clubI++; if (i >= CLUBS.length) console.error(`club room ${i + 1} has no name: add one to CLUBS`); return {n: CLUBS[i] ?? `社團 Club ${i + 1}`, k:'club', ...o}; };
 const FLOORKEY = {post:'white', beauty:'white', food2:'wood', band:'white', club:'white', office:'white', book:'white', mart:'white', health:'white', counsel:'white', passage:'red', big:'white'};
 
+const TABLE_FREE = [-0.3, -0.42];                                       // this corner of a club's table (from its centre, towards the door) stays clear for ghost-mode items
 // furniture in a room's local frame: u along the front wall, v inward (P maps (u, v) → world)
 function furnish(s, w, d, P, y, doorU){
   const fb = (u0, v0, u1, v1, h, key, yb = 0) => { v1 = Math.min(v1, d - 0.15); if (v1 - v0 < 0.3) return; const [ax, az] = P(u0, v0), [bx, bz] = P(u1, v1); boxS(ax, az, bx, bz, y + yb, y + yb + h, key, {cam:false}); };
@@ -1425,7 +1430,7 @@ function furnish(s, w, d, P, y, doorU){
       model('chair', cu + du, cv + dv, fu*ca - fv*sa, fu*sa + fv*ca);
       const [x, z] = P(cu + du, cv + dv); col(circlePts(x, z, 0.24, 6), y, y + 0.45, {cam:false});
     }
-    for (let i = 0; i < 3; i++) pr('box', cu - 0.4 + rand()*0.8, cv - 0.5 + rand()*1.0, 0.8, 0.21, 0.01, 0.297, 0xf4f4f0);   // papers on the table
+    for (let i = 0; i < 3; i++){ const pu = cu - 0.4 + rand()*0.8; let pv = cv - 0.5 + rand()*1.0; if (Math.abs(pu - cu - TABLE_FREE[0]) < 0.3 && Math.abs(pv - cv - TABLE_FREE[1]) < 0.32) pv += 0.64; pr('box', pu, pv, 0.8, 0.21, 0.01, 0.297, 0xf4f4f0); }   // papers on the table
     pr('cyl', cu + 0.35, cv - 0.3, 0.8, 0.08, 0.11, 0.08, pick([0xd0463a, 0x2f6fb0, 0xf0f0f0]));
     fb(0.3, d - 0.6, 2.6, d - 0.1, 1.9, 'dark');                                // bookshelf on the back wall
     { const [a0, a1] = [P(0.3, d - 0.6), P(2.6, d - 0.6)], [nx, nz] = [P(0, -1)[0] - P(0, 0)[0], P(0, -1)[1] - P(0, 0)[1]];
@@ -2469,19 +2474,24 @@ function nearestDoor(){
   return best;
 }
 const doorBtn = document.getElementById('doorBtn');
-let doorNear = null;
-function doorUI(){
-  const D = nearestDoor();
-  if (D !== doorNear || (D && doorBtn.dataset.open !== String(D.target))){
-    doorNear = D; doorBtn.style.display = D ? 'block' : 'none';
-    if (D){ doorBtn.dataset.open = String(D.target); doorBtn.innerHTML = D.target ? '關門 Close door <kbd>E</kbd>' : '開門 Open door <kbd>E</kbd>'; }
-  }
+let doorNear = null, pickNear = null, pickNow = null;                      // the door / item E would use now; the item the player has just asked for
+const viewHeading = () => Math.atan2(-Math.sin(yaw), -Math.cos(yaw)), offView = (x, z) => { const a = Math.atan2(x - player.pos.x, z - player.pos.z) - viewHeading(); return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
+// One button for everything within reach. With a door and an item both in reach it is for the one nearer the middle of the view.
+function useUI(){
+  let D = nearestDoor(), T = ghostGame ? ghostGame.target(ghostPlayer()) : null;
+  if (D && T){ if (T.full || offView(...D.c) < T.angle) T = null; else D = null; }
+  const k = T ? T.id + T.full : D ? 'door' + DOORS.indexOf(D) + D.target : ''; if (k === doorBtn.dataset.k) return;
+  doorBtn.dataset.k = k; doorNear = D; pickNear = T; doorBtn.style.display = k ? 'block' : 'none'; doorBtn.classList.toggle('full', !!T?.full);
+  if (T){ const it = ITEMS.find(i => i.id === T.id) ?? {zh:'電池', en:'Battery'}; doorBtn.innerHTML = T.full ? '電量已滿 Full' : `<kbd>E</kbd> 撿起 ${it.zh} Pick up ${it.en}`; }
+  else if (D) doorBtn.innerHTML = D.target ? '<kbd>E</kbd> 關門 Close door' : '<kbd>E</kbd> 開門 Open door';
 }
+function hideUse(){ doorNear = pickNear = pickNow = null; doorBtn.dataset.k = ''; doorBtn.style.display = 'none'; }
 let ghostGame = null;
+const useNow = () => { if (!running) return; if (pickNear?.full) snd.sound('click'); else if (pickNear) pickNow = pickNear.id; else toggleDoor(); };
 const toggleDoor = () => { if (!doorNear) return; const o = !doorNear.target; if (ghostGame) snd.sound('door', {pan:0, gain:0.8}, !o); setDoor(doorNear, o); if (doorNear.pair) setDoor(doorNear.pair, o); };
-doorBtn.addEventListener('click', e => { e.stopPropagation(); toggleDoor(); });
-doorBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); toggleDoor(); }, {passive:false});
-addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) toggleDoor(); });
+doorBtn.addEventListener('click', e => { e.stopPropagation(); useNow(); });
+doorBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); useNow(); }, {passive:false});
+addEventListener('keydown', e => { if (e.code === 'KeyE' && !e.repeat) useNow(); });
 const DOOR_INIT = DOORS.map(D => D.target);
 function resetDoors(all){ DOORS.forEach((D, i) => { D.t = D.target = all ?? DOOR_INIT[i]; D.col.off = !!D.target; placeDoor(i); }); doorLeaf.instanceMatrix.needsUpdate = doorKnob.instanceMatrix.needsUpdate = true; }
 if (Q.has('test') || Q.get('doors') === 'open') resetDoors(1);
@@ -2544,7 +2554,7 @@ async function loadFurniture(){
     });
   }
 }
-loadFurniture().catch(e => console.warn('furniture models not loaded:', e));
+const furnReady = loadFurniture().catch(e => console.warn('furniture models not loaded:', e));
 async function loadStudent(sex){
   const tok = ++loadTok;
   await getLoader();
@@ -2600,7 +2610,7 @@ function animateRig(dt){
   const T = r.outfit.torch; T.visible = !!ghostGame;                                               // the flashlight belongs to ghost mode
   if (T.visible){ r.raise += ((flash.on ? 1 : 0) - r.raise)*Math.min(1, dt*9); r.outfit.hold(r.raise, beamDir(), new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading))); }
 }
-const beamDir = () => { const pt = pitch*0.55 - 0.05; return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pt), -Math.sin(pt), -Math.cos(yaw)*Math.cos(pt)); };   // along the view, a little flatter than the camera
+const beamDir = () => { const pt = Math.min(1.3, pitch*0.55 - 0.05 + Math.max(0, pitch - 0.25)*0.6); return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pt), -Math.sin(pt), -Math.cos(yaw)*Math.cos(pt)); };   // along the view, a little flatter than the camera; looking down steeply points it at what lies in front of the feet
 const WALK = 4.5, SPRINT = 7.5, JUMP = 6.2, G = 21;     // m/s jog, m/s sprint, ~0.9 m jump
 const PREP = 0.09, LAND = 0.16;
 const BOUNDS = [-125, -75, 125, 110];
@@ -2818,6 +2828,7 @@ const ghostWorld = {
     for (let i = 1; i < n; i++) if (solidAt(a.x + (b.x - a.x)*i/n, a.y + (b.y - a.y)*i/n, a.z + (b.z - a.z)*i/n, 'see')) return false;
     return true;
   },
+  reaches(a, b){ const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)/0.05); for (let i = 1; i < n; i++) if (solidAt(a.x + (b.x - a.x)*i/n, a.y + (b.y - a.y)*i/n, a.z + (b.z - a.z)*i/n, 'wall')) return false; return true; },
   bushAt(x, y, z){ for (let i = 0; i < BUSHES.length; i++){ const b = BUSHES[i]; if (Math.hypot(x - b.x, z - b.z) < b.r && Math.abs(y - b.y) < 1) return i; } return null; },
   move(p, dx, dz, climb){
     const st = climb ? GHOST_CLIMB : GHOST_STEP, q = {x:p.x + dx, y:p.y, z:p.z + dz};
@@ -2913,14 +2924,16 @@ const GHOST_START_DIST = 45;               // the first ghost starts at least th
 function ghostStart(p){ const ok = getNav().nodes.filter(n => n.patrol && planDist(n, p) > GHOST_START_DIST); return ok[Math.floor(Math.random()*ok.length)]; }
 
 // ---------- the 5 items and their 2 possible spots each ----------
-const roomSpot = (name, u, v, h) => { const r = ROOMS[Object.keys(ROOMS).find(n => n.startsWith(name))], [x, z] = r.P(u(r), v(r)); return {x, y:r.y + h, z}; };
-const clubTable = name => roomSpot(name, r => r.W/2, r => Math.min(5.7, r.D/2), 0.8);
+// {at, x, y, z, rot}: (x, y, z) = the point the item rests on, rot = which way its front looks (0 = +z)
+const roomSpot = (name, u, v, h, du = 0, dv = -1) => { const r = ROOMS[Object.keys(ROOMS).find(n => n.startsWith(name))], U = u(r), V = v(r), [x, z] = r.P(U, V), [x2, z2] = r.P(U + du, V + dv); return {x, y:r.y + h, z, rot:Math.atan2(x2 - x, z2 - z)}; };
+const clubTable = (name, turn) => { const s = roomSpot(name, r => r.W/2 + TABLE_FREE[0], r => Math.min(5.7, r.D/2) + TABLE_FREE[1], 0.8); s.rot += turn; return s; };
+const GUITAR_LEAN = 0.22, GUITAR_OUT = 0.15;                            // how far the guitar leans back (rad); distance of its foot from the wall (m)
 const ITEMS = [
-  {id:'card', zh:'學生證', en:'Student ID', hint:'生活輔導組 (1F) / FamilyMart (3F)', spots:[{at:'生活輔導組', ...roomSpot('生活輔導組', () => 1.6, () => 3.85, 0.76)}, {at:'FamilyMart', x:-4.1, y:L[2] + 1.0, z:-19.5}]},
-  {id:'notebook', zh:'筆記本', en:'Notebook', hint:'麗文 / 文學社 (2F)', spots:[{at:'麗文 2F', x:17.3, y:L[1] + 1.4, z:-19.9}, {at:'文學社', ...clubTable('文學社')}]},
-  {id:'letter', zh:'信件', en:'Letter', hint:'郵局 Post Office (1F)', spots:[{at:'郵局', ...roomSpot('郵局', r => r.W/2 + 0.4, () => 4.36, 1.05)}, {at:'郵局外信箱', x:-48.0, y:1.15, z:SLOT[0] + 0.75}]},
-  {id:'aid', zh:'急救箱', en:'First-aid kit', hint:'健康中心 (3F) / 急救社 (4F)', spots:[{at:'健康中心', x:43, y:L[2] + 0.76, z:1.4}, {at:'急救社', ...clubTable('急救社')}]},
-  {id:'guitar', zh:'吉他', en:'Guitar', hint:'吉他社 (2F) / 演藝廳後台 Back stage (1F)', spots:[{at:'吉他社', ...clubTable('吉他社')}, {at:'後台', x:-68.9, y:2.0, z:-23.3}]},
+  {id:'card', zh:'學生證', en:'Student ID', hint:'生活輔導組 (1F) / FamilyMart (3F)', spots:[{at:'生活輔導組', ...roomSpot('生活輔導組', () => 1.6, () => 3.68, 0.76)}, {at:'FamilyMart', x:-3.43, y:L[2] + 1.0, z:-19.38, rot:0.15}]},
+  {id:'notebook', zh:'筆記本', en:'Notebook', hint:'麗文 / 文學社 (2F)', spots:[{at:'麗文 2F', x:17.3, y:L[1] + 1.4, z:-19.86, rot:0}, {at:'文學社', ...clubTable('文學社', 0.2)}]},
+  {id:'letter', zh:'信件', en:'Letter', hint:'郵局 Post Office (1F)', spots:[{at:'郵局', ...roomSpot('郵局', r => r.W/2 + 0.4, () => 4.36, 1.05)}, {at:'郵局外信箱', x:-48.4, y:1.15, z:SLOT[0] + 0.76, rot:0.25}]},
+  {id:'aid', zh:'急救箱', en:'First-aid kit', hint:'健康中心 (3F) / 急救社 (4F)', spots:[{at:'健康中心', x:43, y:L[2] + 0.76, z:1.4, rot:0.2}, {at:'急救社', ...clubTable('急救社', -0.15)}]},
+  {id:'guitar', zh:'吉他', en:'Guitar', hint:'吉他社 (2F) / 演藝廳後台 Back stage (1F)', spots:[{at:'吉他社', ...roomSpot('吉他社', () => WT/2 + GUITAR_OUT, () => 4.6, 0.02, 1, 0)}, {at:'後台', x:-68.9, y:1.0, z:-24 - GUITAR_OUT, rot:Math.PI}]},
 ];
 
 // ---------- night: moonlight, a flashlight, and a few ceiling lamps that still flicker ----------
@@ -3048,7 +3061,7 @@ let ghostObjs = [], toastT = 0;
 function toast(html, s = 2.5, cls = ''){ if (toastEl.className.includes('alarm') && toastT > 0 && !cls) return;   // nothing covers the second-ghost warning
   toastEl.className = 'hud ' + cls; toastEl.innerHTML = html; toastEl.style.opacity = 1; toastT = s; }
 function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i) => `<span class="${i < ghostGame.lives ? '' : 'lost'}">♥</span>`).join(''); livesEl.setAttribute('aria-label', `${ghostGame.lives} lives`); }
-const ghostPlayer = () => Q.has('bench') ? {x:-120, y:0, z:-70, light:false} : {x:player.pos.x, y:player.pos.y, z:player.pos.z, light:flash.on, kneel:player.kneel};   // ?ghost&bench: nobody to catch
+const ghostPlayer = () => Q.has('bench') ? {x:-120, y:0, z:-70, light:false} : {x:player.pos.x, y:player.pos.y, z:player.pos.z, light:flash.on, kneel:player.kneel, look:viewHeading(), pick:pickNow};   // ?ghost&bench: nobody to catch
 const clockEl = document.getElementById('clock'), CLOCK_SOON = 30;       // the last seconds are red
 function drawClock(){
   const s = Math.ceil(ghostGame.timeLeft), n = ghostGame.ghosts.length, txt = s > 0 ? clockText(s) : `鬼 Ghosts × ${n}`;
@@ -3082,7 +3095,7 @@ async function beginGhost(){
   const b = document.getElementById('goGhost'); if (b) b.textContent = '準備中… Loading';
   renderer.setAnimationLoop(null); await new Promise(r => setTimeout(r, 60));   // let the label appear
   try {
-    getNav(); setNight(); ghostObjs = [makeGhost()]; ITEMS.forEach((it, i) => { itemObjs[i] ??= makeItem(it.id); });
+    getNav(); setNight(); ghostObjs = [makeGhost()]; ITEMS.forEach((it, i) => { itemObjs[i] ??= makeItem(it.id); }); batteryObjs[0] ??= makeBattery();
     if (!Q.has('gpu')){ renderer.setRenderTarget(composer?.renderTarget1 ?? null); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); }
   } catch (e){ console.warn('shaders will be built on the way', e); renderer.setRenderTarget(null); }
   ghostReady = true; startGhost(); clock.getDelta(); lastReal = performance.now(); renderer.setAnimationLoop(loop);
@@ -3093,17 +3106,18 @@ function endGhost(won){
   overEl.querySelector('p').innerHTML = won ? `五樣東西都帶出來了，用時 ${time}，剩 ${ghostGame.lives} 條命。<br>All 5 items in ${time}, with ${ghostGame.lives} ${ghostGame.lives === 1 ? 'life' : 'lives'} left.`
     : `三條命都沒了。找到 ${n} / 5 樣，撐了 ${time}。<br>The ghost caught you three times. You found ${n} of 5 items and lasted ${time}.`;
   snd.sound(won ? 'won' : 'over'); snd.ambience(false);
-  running = false; for (const k in keys) keys[k] = false; doorBtn.style.display = 'none'; doorNear = null;
+  running = false; for (const k in keys) keys[k] = false; hideUse();
   document.exitPointerLock?.(); toastEl.style.opacity = 0; overEl.style.display = 'grid'; document.getElementById('again').focus();
 }
 function updateGhost(dt){
   if (toastT > 0 && (toastT -= dt) <= 0) toastEl.style.opacity = 0;
   if (!ghostGame){ if (!running && !ghostNav) workNav(NAV_SLICE_MS); return; }
-  if (running) for (const e of ghostGame.update(dt, ghostPlayer())){
+  const events = running ? ghostGame.update(dt, ghostPlayer()) : []; pickNow = null;
+  for (const e of events){
     if (e.type === 'door' || e.type === 'doorshut') snd.sound('door', doorPlace(e.door), e.type === 'doorshut');
     if (e.type === 'item' || e.type === 'battery') snd.sound('item');
     if (e.type === 'battery') toast(`撿到電池！電量 ${Math.round(100*e.left/GAME.BATTERY_S)}%<br><small>Battery found. ${Math.round(100*e.left/GAME.BATTERY_S)}% charged</small>`, 1.8);
-    if (e.type === 'batterylow') toast('手電筒快沒電了！<br><small>Flashlight battery low. Look for a glint nearby</small>', 2.5);
+    if (e.type === 'batterylow') toast('手電筒快沒電了！<br><small>Flashlight battery low. Batteries on the floor sparkle in the beam</small>', 2.5);
     if (e.type === 'batteryempty'){ setFlash(false); snd.sound('click'); toast('手電筒沒電了！<br><small>Flashlight battery empty</small>', 2.5); }
     if (e.type === 'caught') snd.sound('caught');
     if (e.type === 'spotted'){ const g = ghostGame.ghosts[e.ghost].pos; snd.sound('scream', soundPlace(g.x, g.y, g.z)); }
@@ -3127,43 +3141,75 @@ function updateGhost(dt){
     animateGhost(o, g, dt, t);
   });
   updateNight(dt, t, near); if (running) ghostRhythm(dt, near, ghostGame.ghosts.some(g => g.state === 'chase' || g.state === 'scream'));
-  animateItems(performance.now()/1000);
+  animateItems(dt, performance.now()/1000);
   if (GHOST_DEBUG) drawGhostDebug();
 }
 
-// ---------- items: small glowing models that bob over their spot, and the checklist ----------
+// ---------- items: ordinary objects at real size, lying or leaning in their place, and the checklist ----------
+// Every model stands on y = 0 with its front (or the reader's side) towards +z.
 const itemObjs = [];
+function label(w, h, draw){ const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 function makeItem(id){
-  const g = new THREE.Group(), M = (c, o = {}) => new THREE.MeshStandardMaterial({color:c, roughness:.55, emissive:c, emissiveIntensity:.35, ...o});
-  const add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; }, B = (a, b, c) => new THREE.BoxGeometry(a, b, c);
-  if (id === 'card'){ add(B(0.34, 0.22, 0.012), M(0xf4f6f8)); add(B(0.34, 0.05, 0.016), M(0x2f7d4f), 0, 0.085); add(B(0.08, 0.1, 0.016), M(0x7fa8c9), -0.1, -0.02); add(B(0.14, 0.015, 0.016), M(0x444a50), 0.06, 0.01); add(B(0.14, 0.015, 0.016), M(0x444a50), 0.06, -0.03); }
-  else if (id === 'notebook'){ add(B(0.24, 0.32, 0.035), M(0x2a5fa8)); add(B(0.225, 0.305, 0.025), M(0xf7f3e6), 0.012); add(B(0.03, 0.325, 0.04), M(0xe0b23a), -0.09); }
-  else if (id === 'letter'){ add(B(0.36, 0.23, 0.012), M(0xf6efdd)); for (const s of [-1, 1]) add(B(0.21, 0.01, 0.016), M(0xb09a70), s*0.085, 0.05).rotation.z = s*0.6; add(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 14).rotateX(Math.PI/2), M(0xb3262e), 0, -0.015); }
-  else if (id === 'aid'){ add(B(0.36, 0.26, 0.14), M(0xf4f4f4)); add(B(0.15, 0.05, 0.15), M(0xd02f2f)); add(B(0.05, 0.15, 0.15), M(0xd02f2f)); add(B(0.14, 0.03, 0.04), M(0x555b60), 0, 0.15); }
-  else { const w = M(0xc27a35), d = M(0x3a2414); for (const [r, y] of [[0.17, -0.2], [0.13, 0.02]]) add(new THREE.CylinderGeometry(r, r, 0.08, 20).rotateX(Math.PI/2), w, 0, y); add(new THREE.CylinderGeometry(0.045, 0.045, 0.085, 14).rotateX(Math.PI/2), d, 0, -0.06); add(B(0.045, 0.42, 0.03), d, 0, 0.33, 0.03); add(B(0.08, 0.12, 0.03), w, 0, 0.58, 0.03); g.children.forEach(o => { o.position.y -= 0.05; }); }
-  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(255,226,140,.75)'); gr.addColorStop(1, 'rgba(255,200,80,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true})); halo.scale.setScalar(1.1); g.add(halo);
+  const g = new THREE.Group(), B = (a, b, c) => new THREE.BoxGeometry(a, b, c), FONT = '"Noto Sans TC",sans-serif';
+  const add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const face = (w, d, tex, y, o = {}) => add(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI/2), mat(0xffffff, {map:tex, roughness:.6, ...o}), 0, y);
+  if (id === 'card'){                                                    // 8.6 × 5.4 cm in a holder, green lanyard
+    add(B(0.098, 0.004, 0.068), mat(0x2f7d4f, {roughness:.5}), 0, 0.002, 0);
+    face(0.086, 0.054, label(344, 216, (c, w, h) => { c.fillStyle = '#f7f8f6'; c.fillRect(0, 0, w, h); c.fillStyle = '#2f7d4f'; c.fillRect(0, 0, w, 54); c.fillStyle = '#fff'; c.font = '800 34px ' + FONT; c.fillText('學生證 Student ID', 14, 39); c.fillStyle = '#9db7c8'; c.fillRect(18, 74, 92, 118); c.fillStyle = '#e8c4a2'; c.beginPath(); c.arc(64, 118, 24, 0, TAU); c.fill(); c.fillStyle = '#34566e'; c.fillRect(32, 146, 64, 46); c.fillStyle = '#444'; for (const [y, l] of [[86, 190], [116, 150], [146, 170]]) c.fillRect(130, y, l, 11); }), 0.0045, {roughness:.35});
+    const loop = new THREE.CatmullRomCurve3([[0, -0.034], [0.03, -0.07], [0.075, -0.14], [0.03, -0.215], [-0.05, -0.2], [-0.07, -0.12], [-0.02, -0.07]].map(([x, z]) => new THREE.Vector3(x, 0, z)), true);
+    add(new THREE.TubeGeometry(loop, 60, 0.006, 6, true).scale(1, 0.4, 1), mat(0x2f9e5a, {roughness:.7}), 0, 0.0025);
+  } else if (id === 'notebook'){                                         // B5, black cover, red elastic band, white name label. userData.tilt: stands on a book rest
+    add(B(0.176, 0.012, 0.25), mat(0xf3efe2), 0.002, 0.008); for (const y of [0.001, 0.015]) add(B(0.182, 0.002, 0.257), mat(0x1c1d22, {roughness:.6}), 0, y); add(B(0.004, 0.016, 0.257), mat(0x1c1d22, {roughness:.6}), -0.091, 0.008);
+    add(B(0.009, 0.0185, 0.259), mat(0xd3202c, {roughness:.7}), 0.068, 0.0085);
+    face(0.115, 0.07, label(460, 280, (c, w, h) => { c.fillStyle = '#fdfdf8'; c.fillRect(0, 0, w, h); c.strokeStyle = '#d3202c'; c.lineWidth = 12; c.strokeRect(10, 10, w - 20, h - 20); c.fillStyle = '#1c1d22'; c.font = '800 74px ' + FONT; c.textAlign = 'center'; c.fillText('筆記本', w/2, 118); c.font = '700 42px ' + FONT; c.fillText('My Notebook', w/2, 178); c.fillStyle = '#888'; c.fillRect(70, 214, w - 140, 6); }), 0.0165).position.set(-0.018, 0.0165, -0.035);
+  } else if (id === 'letter'){                                           // 22 × 11 cm envelope with an air-mail border, stamp and red seal
+    add(B(0.22, 0.004, 0.11), mat(0xf4ecd8), 0, 0.002);
+    face(0.22, 0.11, label(660, 330, (c, w, h) => { for (let i = -2; i < 46; i++){ c.fillStyle = ['#c9303a', '#f7f0de', '#2b559e', '#f7f0de'][((i % 4) + 4) % 4]; c.beginPath(); c.moveTo(i*24, 0); c.lineTo(i*24 + 24, 0); c.lineTo(i*24 - 6, h); c.lineTo(i*24 - 30, h); c.fill(); } c.fillStyle = '#f7f0de'; c.fillRect(20, 20, w - 40, h - 40); c.fillStyle = '#2c6e49'; c.fillRect(w - 128, 40, 84, 100); c.fillStyle = '#f7f0de'; c.beginPath(); c.arc(w - 86, 90, 26, 0, TAU); c.fill(); c.fillStyle = '#333'; c.font = '700 46px ' + FONT; c.fillText('信件 Letter', 60, 100); for (const [y, l] of [[170, 330], [208, 280], [246, 220]]) c.fillRect(180, y, l, 7); }), 0.0045);
+    add(new THREE.CylinderGeometry(0.013, 0.014, 0.004, 18), mat(0xa81f28, {roughness:.35}), -0.075, 0.006, 0.026);
+  } else if (id === 'aid'){                                              // 30 × 21 × 10 cm case, standing
+    const W = mat(0xf2f3f1, {roughness:.45}), GR = mat(0x15803f, {roughness:.5}), K = mat(0x4b5157, {roughness:.5});
+    add(B(0.3, 0.205, 0.1), W, 0, 0.1025); add(B(0.304, 0.008, 0.104), K, 0, 0.135); for (const z of [-0.0505, 0.0505]){ add(B(0.1, 0.032, 0.002), GR, 0, 0.068, z); add(B(0.032, 0.1, 0.002), GR, 0, 0.068, z); }
+    for (const x of [-0.09, 0.09]) add(B(0.03, 0.03, 0.008), K, x, 0.135, 0.054); for (const x of [-0.05, 0.05]) add(B(0.014, 0.03, 0.02), K, x, 0.218); add(B(0.114, 0.014, 0.02), K, 0, 0.236);
+    const f = face(0.2, 0.036, label(400, 72, (c, w, h) => { c.fillStyle = '#15803f'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = '800 44px ' + FONT; c.textAlign = 'center'; c.fillText('急救箱 First Aid', w/2, 52); }), 0); f.rotation.x = Math.PI/2; f.position.set(0, 0.172, 0.0508);
+  } else {                                                               // full-size guitar (97 cm) with a red strap, leaning back by GUITAR_LEAN
+    const half = [[0.0, 0], [0.09, 0.006], [0.16, 0.045], [0.188, 0.115], [0.178, 0.185], [0.132, 0.262], [0.122, 0.3], [0.138, 0.36], [0.134, 0.42], [0.095, 0.466], [0.03, 0.482]], s = new THREE.Shape();
+    s.moveTo(0, 0); s.splineThru(half.slice(1).map(p => new THREE.Vector2(...p))); s.lineTo(-0.03, 0.482); s.splineThru(half.slice(1, -1).reverse().map(([x, y]) => new THREE.Vector2(-x, y))); s.lineTo(0, 0);
+    const top = mat(0xc98a45, {roughness:.35}), side = mat(0x6e3b1c, {roughness:.4}), dark = mat(0x2a1a10, {roughness:.5}), steel = mat(0xc9ccd0, {roughness:.3, metalness:.7});
+    add(new THREE.ExtrudeGeometry(s, {depth:0.095, bevelEnabled:false, curveSegments:10}), [top, side]);
+    const disc = (r, m, z) => add(new THREE.CircleGeometry(r, 28), m, 0, 0.318, z); disc(0.057, mat(0xe9d3a2), 0.0955); disc(0.049, mat(0x0c0806), 0.096);
+    add(B(0.15, 0.024, 0.01), dark, 0, 0.145, 0.1); add(B(0.052, 0.44, 0.024), side, 0, 0.6, 0.086); add(B(0.054, 0.43, 0.007), dark, 0, 0.585, 0.101); add(B(0.074, 0.165, 0.016), side, 0, 0.885, 0.085);
+    for (let k = 0; k < 6; k++){ add(B(0.0012, 0.68, 0.0012), steel, -0.0175 + k*0.007, 0.485, 0.1065); add(B(0.03, 0.009, 0.009), steel, (k < 3 ? -1 : 1)*0.046, 0.84 + (k % 3)*0.045, 0.085); }
+    for (let k = 0; k < 13; k++) add(B(0.052, 0.0015, 0.001), steel, 0, 0.795 - k*0.0265, 0.105);
+    const curve = new THREE.CatmullRomCurve3([[0.0, 0.835, 0.099], [-0.045, 0.72, 0.108], [-0.092, 0.52, 0.112], [-0.112, 0.34, 0.106], [-0.09, 0.16, 0.106], [-0.02, 0.012, 0.099]].map(p => new THREE.Vector3(...p))), pos = [], ix = [], N = 40;
+    for (let i = 0; i <= N; i++){ const p = curve.getPoint(i/N), t = curve.getTangent(i/N), l = Math.hypot(t.x, t.y), nx = -t.y/l*0.021, ny = t.x/l*0.021; pos.push(p.x - nx, p.y - ny, p.z, p.x + nx, p.y + ny, p.z); if (i < N) ix.push(i*2, i*2 + 1, i*2 + 2, i*2 + 1, i*2 + 3, i*2 + 2); }
+    const strap = new THREE.BufferGeometry(); strap.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); strap.setIndex(ix); strap.computeVertexNormals(); add(strap, mat(0xc41e2a, {side:THREE.DoubleSide, roughness:.8}));
+    const lean = new THREE.Group(); lean.add(...g.children.slice()); lean.rotation.x = -GUITAR_LEAN; g.add(lean);
+  }
   scene.add(g); return g;
 }
-function showItems(){ ghostGame.items.forEach((it, i) => { const o = itemObjs[i] ??= makeItem(it.id); o.visible = !it.found; o.userData.y = it.spot.y + 0.42; o.position.set(it.spot.x, o.userData.y, it.spot.z); }); }
-const ITEM_SEEN = {dark:[1.4, 3], light:[8, 13]};        // items fade out between these distances (m), flashlight off / on
-const fadeOut = (d, [a, b]) => 1 - Math.max(0, Math.min(1, (d - a)/(b - a)));
-function animateItems(t){
-  itemObjs.forEach((o, i) => { if (ghostGame.items[i].found) return;
-    o.rotation.y = t*1.4; o.position.y = o.userData.y + Math.sin(t*2.2)*0.05;
-    const f = fadeOut(o.position.distanceTo(camTarget), flash.on ? ITEM_SEEN.light : ITEM_SEEN.dark); o.visible = f > 0.01;
-    for (const c of o.children) if (c.isSprite) c.material.opacity = f*0.8; else c.material.emissiveIntensity = 0.22*f; });
-  // batteries: a small cell on the floor with a twinkling glint
-  ghostGame.batteries.forEach((b, i) => { const o = batteryObjs[i] ??= makeBattery(), d = Math.hypot(b.x - player.pos.x, b.y - player.pos.y, b.z - player.pos.z), f = fadeOut(d, [GAME.BATTERY_GLINT*0.75, GAME.BATTERY_GLINT]);
-    o.visible = d < GAME.BATTERY_GLINT*1.6; o.position.set(b.x, b.y + 0.12, b.z); o.rotation.y = b.x; const g = o.userData.glint, k = Math.max(0, Math.sin(t*2.6 + b.z))**6; g.material.opacity = f*(0.45 + 0.55*k); g.scale.setScalar(0.4 + 0.5*k); g.material.rotation = t*0.5; });
+const BOOK_REST = 1.05;                                                  // the notebook in 麗文 stands on a small book rest at this angle (rad), so that it can be seen from below the shelf top
+function placeItem(o, s){
+  o.position.set(s.x, s.y, s.z); o.rotation.set(0, s.rot ?? 0, 0, 'YXZ');
+  if (s.at === '麗文 2F'){ o.rotation.x = BOOK_REST; o.position.y += 0.1285*Math.sin(BOOK_REST); }   // the lower edge of the cover stands on the shelf
+}
+{ const n = ITEMS.find(i => i.id === 'notebook').spots[0], rest = new THREE.Mesh(mergeGeometries([new THREE.BoxGeometry(0.15, 0.004, 0.2).translate(0, -0.0025, -0.01), new THREE.BoxGeometry(0.15, 0.03, 0.004).translate(0, 0.0095, 0.1315)]), mat(0xbfc6cb, {roughness:.4, metalness:.3}));
+  placeItem(rest, n); rest.castShadow = rest.receiveShadow = true; scene.add(rest); }
+function showItems(){ ghostGame.items.forEach((it, i) => { const o = itemObjs[i] ??= makeItem(it.id); o.visible = !it.found; placeItem(o, it.spot); }); }
+// batteries: 6 V lantern batteries on the floor. They sparkle only while the beam is on them.
+const batteryObjs = [], _v = new THREE.Vector3(), _w = new THREE.Vector3();
+function animateItems(dt, t){
+  const F = flash.spot;
+  ghostGame.batteries.forEach((b, i) => { const o = batteryObjs[i] ??= makeBattery(), g = o.userData.glint; o.visible = true; o.position.set(b.x, b.y, b.z); o.rotation.y = b.x*7;
+    _v.set(b.x, b.y + 0.1, b.z).sub(F.position); const d = _v.length(), lit = F.intensity > 0 && d < GAME.BATTERY_GLINT && _v.angleTo(_w.copy(F.target.position).sub(F.position)) < F.angle && ghostWorld.sees(F.position, {x:b.x, y:b.y + 0.1, z:b.z});
+    o.userData.lit += ((lit ? 1 : 0) - o.userData.lit)*Math.min(1, dt*12); const k = Math.max(0, Math.sin(t*3.1 + b.z))**5, f = o.userData.lit; g.visible = f > 0.02; g.material.opacity = f*(0.25 + 0.75*k); g.scale.setScalar(0.12 + 0.3*k); });
   for (let i = ghostGame.batteries.length; i < batteryObjs.length; i++) batteryObjs[i].visible = false;
 }
-const batteryObjs = [];
 function makeBattery(){
-  const g = new THREE.Group(), cell = new THREE.Group(), add = (r, h, y, c, m) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), new THREE.MeshStandardMaterial({color:c, roughness:.35, metalness:m})); o.position.y = y; cell.add(o); };
-  add(0.055, 0.2, 0, 0x1c1f24, .3); add(0.0555, 0.06, 0.075, 0xc98a2b, .6); add(0.022, 0.025, 0.112, 0xd8dde0, .9); cell.rotation.z = Math.PI/2; cell.position.y = -0.06; g.add(cell);
-  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); for (const [w, h] of [[30, 2.2], [2.2, 30], [7, 7]]){ const r = x.createRadialGradient(0, 0, 0, 0, 0, 1); r.addColorStop(0, 'rgba(215,240,255,1)'); r.addColorStop(1, 'rgba(150,210,255,0)'); x.save(); x.translate(32, 32); x.scale(w, h); x.fillStyle = r; x.fillRect(-1, -1, 2, 2); x.restore(); }
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, fog:false})); s.position.y = 0.06; g.add(s); g.userData.glint = s; scene.add(g); return g;
+  const g = new THREE.Group(), add = (geo, m, y, x = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, 0); o.castShadow = o.receiveShadow = true; g.add(o); }, B = (a, b, c) => new THREE.BoxGeometry(a, b, c), steel = mat(0xc9ccd0, {roughness:.3, metalness:.8});
+  add(B(0.067, 0.072, 0.067), mat(0x23262b, {roughness:.4}), 0.036); add(B(0.0675, 0.03, 0.0675), mat(0xe0a326, {roughness:.4}), 0.087); add(B(0.064, 0.004, 0.064), mat(0x23262b), 0.104);
+  for (const x of [-0.015, 0.015]) add(new THREE.CylinderGeometry(0.004, 0.009, 0.02, 10), steel, 0.115, x);
+  const tex = label(64, 64, x => { for (const [w, h] of [[30, 2.2], [2.2, 30], [7, 7]]){ const r = x.createRadialGradient(0, 0, 0, 0, 0, 1); r.addColorStop(0, 'rgba(255,250,230,1)'); r.addColorStop(1, 'rgba(255,225,150,0)'); x.save(); x.translate(32, 32); x.scale(w, h); x.fillStyle = r; x.fillRect(-1, -1, 2, 2); x.restore(); } });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true})); s.position.y = 0.12; g.add(s); g.userData.glint = s; g.userData.lit = 0; scene.add(g); return g;
 }
 const listEl = document.getElementById('items');
 function drawList(){
@@ -3216,7 +3262,7 @@ function step(dt){
     else if (mouseX > innerWidth - e) yaw -= 2.2 * dt * (1 - (innerWidth - mouseX)/e);
   }
   if (dt > 0) move(dt);
-  updateDoors(dt); if (running) doorUI();
+  updateDoors(dt); if (running) useUI();
   cullProps();
   const p = player.pos, o = player.obj, u = o.userData;
   const visY = p.y - player.stepVis;
@@ -3393,7 +3439,7 @@ function runGhostTests(out){                       // rule tests on an empty fie
       for (const b of game.batteries){ n++; seen.add(b.floor); const path = findPath(ghostWorld, nav, from, b); if (!path || path.partial){ bad.push('no way'); continue; }
         player.pos.set(from.x, from.y, from.z); player.vy = 0; player.onGround = true; let ok = true;                  // walk there with the player's real movement (doors open)
         noDoors(() => { for (const q of path){ let i = 0; while (Math.hypot(q.x - player.pos.x, q.z - player.pos.z) > 0.25 && i++ < 2400){ const dx = q.x - player.pos.x, dz = q.z - player.pos.z, l = Math.hypot(dx, dz); autoInput = {x:dx/l, z:dz/l}; move(1/60); } if (i >= 2400){ ok = false; break; } } }); autoInput = null;
-        if (!ok || Math.hypot(player.pos.x - b.x, player.pos.z - b.z) > GAME.BATTERY_PICK || Math.abs(player.pos.y - b.y) > 1) bad.push(`stopped at ${player.pos.toArray().map(v => v.toFixed(1))} for ${[b.x, b.y, b.z]}`); } }
+        if (!ok || Math.hypot(player.pos.x - b.x, player.pos.z - b.z) > GAME.PICK_DIST || Math.abs(player.pos.y - b.y) > 1) bad.push(`stopped at ${player.pos.toArray().map(v => v.toFixed(1))} for ${[b.x, b.y, b.z]}`); } }
     player.pos.set(...SPAWN); add('batteries: 3 floors each game, and the player can walk to every one', !bad.length && seen.size === 4, bad.length ? bad.slice(0, 3).join(' | ') : `${n} checked, floors ${[...seen].map(f => f + 1).sort().join('/')}`); }
   { const miss = Object.entries(ROOMS).filter(([n, r]) => !nav.nodes.some(p => { const a = r.P(0, 0), b = r.P(r.W, r.D); return Math.abs(p.y - r.y) < 1 && p.x > Math.min(a[0], b[0]) && p.x < Math.max(a[0], b[0]) && p.z > Math.min(a[1], b[1]) && p.z < Math.max(a[1], b[1]); })).map(([n]) => n);
     add('waypoints inside every room', !miss.length, miss.length ? 'missing: ' + miss.join(', ') : `${Object.keys(ROOMS).length} rooms`); }
@@ -3412,12 +3458,15 @@ function runGhostTests(out){                       // rule tests on an empty fie
   }
   if (part('items')){                                                 // the player can pick up every item, and win by walking out of the main doors
     for (const k of [0, 1]){ const got = [], pl = {x:-120, y:0, z:-70, light:false}, game = createGame({world:ghostWorld, nav, player:pl, items:ITEMS, rng:() => k*0.6});
-      for (const it of game.items){ const s = standNear(it.spot); Object.assign(pl, s); game.update(1e-3, pl); if (game.update(1e-3, pl).length || it.found) got.push(it.spot.at); }
-      add(`every item can be picked up (spot ${'AB'[k]})`, game.items.every(i => i.found), got.join(', '));
+      for (const it of game.items) for (const kneel of [true, false]){ const s = standNear(it.spot), look = Math.atan2(it.spot.x - s.x, it.spot.z - s.z); Object.assign(pl, s, {kneel, look, pick:null}); game.update(1e-3, pl);
+        const t = game.target(pl), away = game.target({...pl, look:look + 2}); if (t?.id !== it.id || away || it.found) got.push(`${it.spot.at} ${kneel ? 'kneeling' : 'standing'}: ${t?.id ?? 'no button'}`);
+        else { const n = game.update(1e-3, {...pl, pick:t.id}); if (!it.found || !n.some(e => e.type === 'item')) got.push(`${it.spot.at}: not picked up`); if (kneel) it.found = false; } }
+      add(`every item can be picked up standing and kneeling (spot ${'AB'[k]})`, game.items.every(i => i.found) && !got.length, got.join(', '));
       const [x0, z0] = UV(0, 2.5), [x1, z1] = UV(0, -2.5); let blocked = false; player.pos.set(x0, L[2], z0); player.onGround = true; autoInput = {x:CN[0], z:CN[1]};
       Object.assign(pl, {x:x0, y:L[2], z:z0}); game.update(1e-3, pl); for (let i = 0; i < 120 && game.status === 'playing'; i++){ move(DT); Object.assign(pl, {x:player.pos.x, y:player.pos.y, z:player.pos.z}); game.update(DT, pl); } autoInput = null; player.pos.set(...SPAWN);
       if (!k) add('walking out of the main entrance with everything wins', game.status === 'won'); }
   }
+  if (part('items')) testItemPlaces(add);
   if (part('items')) for (const [name, y, px, pz, gx, gz] of [['FamilyMart counter', 8, -5.6, -20.4, -5.6, -17.2], ['FamilyMart counter, from the door', 8, -6.5, -20.4, 1, -16.6], ['post office counter', 0, ...ROOMS['郵局 Post Office'].P(8.1, 5.5), ...ROOMS['郵局 Post Office'].P(8.1, 1)], ['bookshop shelf', 4, 16, -22.2, 16, -24.6]]){
     const seen = kneel => { const pl = {x:px, y, z:pz, light:true, kneel}, game = createGame({world:ghostWorld, nav, player:pl}), g = game.addGhost({x:gx, y, z:gz}); g.heading = Math.atan2(px - gx, pz - gz); return game.update(1/60, pl).some(e => e.type === 'spotted'); };
     const q = {x:px, z:pz}; pushOut(q, y); const ok = Math.hypot(q.x - px, q.z - pz) < 0.05;
@@ -3448,11 +3497,29 @@ function runGhostTests(out){                       // rule tests on an empty fie
     add('finding a long way is quick', ms < 12, `${ms.toFixed(1)} ms`); }
   resetDoors(1);
 }
+// Looks at the drawn scene itself: each item rests on something, nothing cuts into it, and a standing player sees it (not hidden in furniture).
+function testItemPlaces(add){
+  scene.updateMatrixWorld(true); const own = new Set(), solidMesh = []; if (player.rig?.root) player.rig.root.traverse(o => own.add(o)); player.obj.traverse(o => own.add(o));
+  scene.traverse(o => { if (o.isMesh && !own.has(o) && !o.material.transparent && !(o.isInstancedMesh && !PROP_GROUPS.some(G => G.im === o))) solidMesh.push(o); });
+  const ray = new THREE.Raycaster(), hit = (a, b, extra = 0) => { const d = b.clone().sub(a), l = d.length(); ray.set(a, d.normalize()); ray.far = l + extra; return ray.intersectObjects(solidMesh, false)[0]?.distance ?? Infinity; };
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  for (const it of ITEMS) for (const s of it.spots){
+    const o = makeItem(it.id); placeItem(o, s); o.updateMatrixWorld(true); const pts = []; let low = V(0, 1e9, 0);
+    o.traverse(m => { if (!m.isMesh) return; const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++){ const v = V(0, 0, 0).fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); pts.push(v); if (v.y < low.y) low = v; } });
+    const mid = pts.reduce((a, p) => a.add(p), V(0, 0, 0)).divideScalar(pts.length), some = pts.filter((_, i) => i % Math.ceil(pts.length/60) === 0);
+    const gap = Math.abs(hit(low.clone().add(V(0, 0.03, 0)), low.clone().add(V(0, -0.5, 0))) - 0.03);
+    mid.y = Math.max(mid.y, s.y + 0.012); const cut = some.filter(p => { const e = p.clone(); if (e.y < s.y + 0.004) e.y = s.y + 0.004; const l = e.distanceTo(mid); return l > 0.01 && hit(mid, e) < l - 0.006; }).length;
+    const st = standNear(s), eye = V(st.x, st.y + GAME.EYE_PLAYER[0], st.z), seen = some.filter(p => hit(eye, p) > eye.distanceTo(p) - 0.012).length/some.length;
+    let back = ''; if (it.id === 'guitar'){ const head = o.children[0].localToWorld(V(0, 0.95, 0.077)), dir = V(-Math.sin(s.rot), 0, -Math.cos(s.rot)); back = hit(head, head.clone().add(dir)); }
+    o.removeFromParent();
+    add(`${it.zh} @ ${s.at}: rests on a surface, cuts into nothing, in plain view`, gap < 0.006 && !cut && seen > 0.75 && (back === '' || back < 0.03), `gap ${(gap*1000).toFixed(1)} mm, ${cut} points cut, ${(seen*100).toFixed(0)} % visible${back === '' ? '' : `, ${(back*100).toFixed(1)} cm from what it leans on`}`);
+  }
+}
 // a place on the floor next to an item from which it can be reached
 function standNear(s){
   for (const r of [0.7, 0.9, 1.1, 1.3, 1.5]) for (let k = 0; k < 16; k++){
     const x = s.x + r*Math.cos(k*TAU/16), z = s.z + r*Math.sin(k*TAU/16), fl = L.reduce((a, y) => y <= s.y + 0.1 && y > a ? y : a, 0), y = groundAt(x, z, s.at === '後台' ? 1 : fl, GHOST_STEP), q = {x, z}; pushOut(q, y, GHOST_STEP);
-    if (Math.hypot(q.x - x, q.z - z) < 0.01 && Math.abs(s.y - y) < 1.6 && ghostWorld.sees({x, y:y + 1.5, z}, {x:s.x, y:s.y + 0.3, z:s.z}) && getNav().nodes.some(n => Math.hypot(n.x - x, n.z - z) < 4 && Math.abs(n.y - y) < 1 && ghostWorld.walkable(n, {x, y, z}))) return {x, y, z};
+    if (Math.hypot(q.x - x, q.z - z) < 0.01 && Math.abs(s.y - y) < 1.6 && ghostWorld.reaches({x, y:y + 1.5, z}, {x:s.x, y:s.y + 0.15, z:s.z}) && getNav().nodes.some(n => Math.hypot(n.x - x, n.z - z) < 4 && Math.abs(n.y - y) < 1 && ghostWorld.walkable(n, {x, y, z}))) return {x, y, z};
   }
   return null;
 }
@@ -3524,7 +3591,7 @@ function testRoutes(){
   ];
 }
 function setKneelT(on){ player.kneel = on; player.spaceWas = player.shiftWas = false; }
-function runTests(){
+async function runTests(){
   const out = [], T = testRoutes();
   if (part('routes')) for (const [name, startPos, pts, expectY, expectStuck] of T){
     player.pos.set(...startPos); player.vy = 0; player.onGround = true; player.speed = 0;
@@ -3541,7 +3608,7 @@ function runTests(){
     const y = player.pos.y, ok = expectStuck ? stuck && Math.abs(y - expectY) < 0.3 : !stuck && Math.abs(y - expectY) < 0.3;
     out.push(`${ok ? 'PASS' : 'FAIL'}  ${name}  → (${player.pos.x.toFixed(1)}, ${y.toFixed(2)}, ${player.pos.z.toFixed(1)})${stuck ? ' [stopped]' : ''}  expect y=${expectY}`);
   }
-  runGhostTests(out);
+  await furnReady; runGhostTests(out);
   if (part('routes')){                                                 // kneeling: speed, and Shift / Space only stand up
     const run = s => { const a = player.pos.clone(); for (let i = 0; i < s*60; i++) move(1/60); return player.pos.distanceTo(a)/s; };
     player.pos.set(0, 0, 0); player.onGround = true; yaw = 0; setKneelT(true); keys.KeyW = true; run(1); const sp = run(1); keys.ShiftLeft = true; run(0.1); const up1 = !player.kneel; keys.ShiftLeft = false;
@@ -3566,7 +3633,7 @@ async function testLook(out){
     out.push(`${ok ? 'PASS' : 'FAIL'}  Student ${sex} ${hoodie ? 'hoodie' : 'T-shirt'}: nothing cuts through backpack or body, the flashlight points along the beam  → ` + Object.entries(worst).map(([n, [v, w]]) => `${n} ${(v*100).toFixed(1)} cm${v > 0.01 ? ' (' + w + ')' : ''}`).join(', ') + `, aim off by ${aimOff.toFixed(1)}°, built in ${ms.toFixed(0)} ms`);
   }
 }
-if (Q.has('test')) runTests();
+if (Q.has('test')) runTests().catch(e => { console.error(e); const el = document.getElementById('testout'); el.textContent = 'FAIL  tests stopped: ' + e.stack; el.style.display = 'block'; });
 
 // ---------- ?bench=x,y,z,yaw,pitch,dist: 6 s warm-up spin (dynamic resolution settles), then 6 s measured spin; reports fps / frame times / draw calls ----------
 let bench = null;
