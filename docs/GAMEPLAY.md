@@ -7,7 +7,14 @@ Played in 活動中心 (`web/sac.html`). Every number below is a named constant 
 - **Lose:** 3 lives gone. Collected items are kept when caught.
 
 ## Items
-Each item randomly picks 1 of its 2 spots per game.
+Each item randomly picks 1 of its 2 spots per game. No two club rooms have the same name, so a hint always means one room.
+
+- **They look like normal objects:** real-life size, resting on a counter, table or the floor, or leaning on a wall. Same light, shadows and fog as
+  everything else. No glow, floating, spinning or fading.
+- If similar things are nearby, the real item has a clear difference (a red strap, a name label).
+- **Picking up:** no automatic pick-up. Within 1.6 m, looking roughly at it and with no wall between, a button shows "E 撿起 學生證 Pick up
+  Student ID" (tap it on touch screens). A short sound plays. It also works while kneeling.
+- If a door and an item are both in reach, E uses the one the player is looking at.
 
 | Item | Spot A | Spot B |
 |---|---|---|
@@ -49,8 +56,16 @@ Ghosts don't stack: when patrolling, they pick different areas.
 - A battery adds 60 s, up to full. If the flashlight is already full, the battery stays there.
 - At most 3 batteries in the building at once, on different floors. 30 s after one is taken a new one appears at a random spot the
   player can reach, at least 25 m from the player and out of sight.
-- Batteries give off a small glint, visible within about 8 m.
-- Without the flashlight the player sees walls and doorways nearby, but not items across a room.
+- Batteries are picked up with the same button as items. With a full flashlight it says "電量已滿 Full" and the battery stays there.
+- No glow. Batteries sparkle only when the flashlight beam hits them, within about 10 m.
+
+## Night
+- **Light off, indoors:** walls, doors and furniture are visible within about 4 m, dark shapes to about 8 m, nothing useful beyond that.
+  A very faint glow around the player (about 4 m, no shadow) keeps it from being fully black.
+- **Outdoors and in the atrium** moonlight stays a little brighter: enough to find the way, not to spot items.
+- The few working lamps are small islands of light. The ghosts' eyes are visible in the dark from far away.
+- **Light on:** the beam clearly beats the darkness, with some soft bounce light around the spot it hits.
+- **Brightness slider** on the start screen with a test image: "turn it down until the left symbol is barely visible". The setting is remembered.
 
 ## Student look (step 9)
 - Both characters look like Taiwanese university students: slimmer and less muscular, hoodie or T-shirt, jeans, sneakers, backpack,
@@ -74,6 +89,8 @@ Item checklist (中文 + English) bottom right, ticked when found. On touch scre
 7. Kneeling. Test: behind a counter the player is seen when standing and not seen when kneeling.
 8. Flashlight battery. Screenshots with the light on and off.
 9. Student look. Screenshots from the front, side and back, standing, running and kneeling. `?bench` before and after, with 3 ghosts.
+10. Playtest fixes: no duplicate club names; items that look like normal objects + pick-up button; darker night + brightness slider.
+    Screenshots of all 10 item spots, and of the night before and after.
 
 The ghost and game rules stay separate from rendering, so they can move to the multiplayer server later.
 
@@ -89,7 +106,7 @@ The ghost and game rules stay separate from rendering, so they can move to the m
   Eyes: amber = patrolling, red = it has seen you, blue = frozen.
 - **Sounds** (M = mute): heartbeat faster as a ghost gets near, its boots and keys (from its direction, muffled on other floors), scream, doors, wind.
 - **Doors:** the ghost opens a closed door on its way and closes it behind it, except in a chase. An open door it left behind is a clue.
-- **Items** are picked up by walking up to them (1.6 m, not through walls). The checklist names both possible places (hidden on phones to save space).
+- **Items:** "looking roughly at it" means within 50° of the view direction, seen from above. The checklist names both possible places (hidden on phones to save space).
 - **New ghosts** appear at a random indoor place at least 40 m from the player, on another floor. All ghosts share the player's immunity; only the one that caught freezes.
 - **Cover:** solid furniture (counters, shelves, sofas, beds, planters) blocks the ghost's sight, standing or kneeling. Glass, railings and tables with
   open legs don't. Kneeling also works in explore mode.
@@ -97,7 +114,7 @@ The ghost and game rules stay separate from rendering, so they can move to the m
   follows the view up to about 60° to each side; the beam always goes where the camera looks.
 - **Batteries:** "full" means 99.5% or more, so a flashlight that has just been switched on doesn't use one up. They lie on the floor inside the building, never in
   doorways or on stairs. The 3 at the start follow the same distance and sight rules.
-- **Darkness:** items fade out beyond about 3 m with the light off and 13 m with it on, and no working lamp hangs near an item.
+- **Darkness:** no working lamp hangs near an item.
 - **Different areas:** a patrolling ghost picks its next place at least 30 m from where the other ghosts are and are going (one floor counts as 16 m). Their ways can still cross.
 - `?countdown=20` in the address makes new ghosts come every 20 s, for trying things out.
 - **Escaping** means walking out through the main doors from inside. Going out another way, or without everything, doesn't count.

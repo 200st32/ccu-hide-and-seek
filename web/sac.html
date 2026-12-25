@@ -1396,9 +1396,11 @@ const CLUBS = ['吉他社 Guitar Club','熱舞社 Dance Club','攝影社 Photogr
   '魔術社 Magic Club','天文社 Astronomy','管樂社 Wind Band','合唱團 Choir','戲劇社 Drama Club','書法社 Calligraphy','圍棋社 Go Club','詩社 Poetry Club',
   '康輔社 Recreation','童軍團 Scouts','茶藝社 Tea Club','劍道社 Kendo','跆拳道社 Taekwondo','電影社 Film Club','單車社 Cycling','攀岩社 Climbing',
   '服務隊 Service Team','學生會 Student Union','學生議會 Student Council','咖啡社 Coffee Club','手語社 Sign Language','街舞社 Street Dance',
-  '西洋劍社 Fencing','排球社 Volleyball','急救社 First Aid','模型社 Model Club','科幻社 Sci-Fi Club','文學社 Literature','鋼琴社 Piano Club'];
+  '西洋劍社 Fencing','排球社 Volleyball','急救社 First Aid','模型社 Model Club','科幻社 Sci-Fi Club','文學社 Literature','鋼琴社 Piano Club',
+  '國樂社 Chinese Music','弦樂社 String Ensemble','羽球社 Badminton','桌球社 Table Tennis','柔道社 Judo','烹飪社 Cooking Club','廣播社 Radio Club'];
 let clubI = 0;
-const club = (o = {}) => ({n: CLUBS[clubI++ % CLUBS.length], k:'club', ...o});
+// one name per room: two rooms with the same name would make the item hints ambiguous
+const club = (o = {}) => { const i = clubI++; if (i >= CLUBS.length) console.error(`club room ${i + 1} has no name: add one to CLUBS`); return {n: CLUBS[i] ?? `社團 Club ${i + 1}`, k:'club', ...o}; };
 const FLOORKEY = {post:'white', beauty:'white', food2:'wood', band:'white', club:'white', office:'white', book:'white', mart:'white', health:'white', counsel:'white', passage:'red', big:'white'};
 
 // furniture in a room's local frame: u along the front wall, v inward (P maps (u, v) → world)
@@ -2918,7 +2920,7 @@ const ITEMS = [
   {id:'notebook', zh:'筆記本', en:'Notebook', hint:'麗文 / 文學社 (2F)', spots:[{at:'麗文 2F', x:17.3, y:L[1] + 1.4, z:-19.9}, {at:'文學社', ...clubTable('文學社')}]},
   {id:'letter', zh:'信件', en:'Letter', hint:'郵局 Post Office (1F)', spots:[{at:'郵局', ...roomSpot('郵局', r => r.W/2 + 0.4, () => 4.36, 1.05)}, {at:'郵局外信箱', x:-48.0, y:1.15, z:SLOT[0] + 0.75}]},
   {id:'aid', zh:'急救箱', en:'First-aid kit', hint:'健康中心 (3F) / 急救社 (4F)', spots:[{at:'健康中心', x:43, y:L[2] + 0.76, z:1.4}, {at:'急救社', ...clubTable('急救社')}]},
-  {id:'guitar', zh:'吉他', en:'Guitar', hint:'吉他社 (3F) / 演藝廳後台 Back stage (1F)', spots:[{at:'吉他社', ...clubTable('吉他社')}, {at:'後台', x:-68.9, y:2.0, z:-23.3}]},
+  {id:'guitar', zh:'吉他', en:'Guitar', hint:'吉他社 (2F) / 演藝廳後台 Back stage (1F)', spots:[{at:'吉他社', ...clubTable('吉他社')}, {at:'後台', x:-68.9, y:2.0, z:-23.3}]},
 ];
 
 // ---------- night: moonlight, a flashlight, and a few ceiling lamps that still flicker ----------
@@ -3372,6 +3374,11 @@ function runGhostTests(out){                       // rule tests on an empty fie
   const add = (name, ok, info = '') => out.push(`${ok ? 'PASS' : 'FAIL'}  Ghost: ${name}  ${info}`), DT = 1/60;
   if (part('rules')) for (const [ok, name, info] of runRuleTests()) add(name, ok, info);
   if (!['items', 'patrol', 'spread', 'chase'].some(part)) return;
+  if (part('items')){                                                 // names and hints
+    add('every club room has its own name', clubI <= CLUBS.length && new Set(CLUBS).size === CLUBS.length && CLUBS.slice(0, clubI).every(n => ROOMS[n]), `${clubI} rooms, ${CLUBS.length} names`);
+    const floorAt = s => floorOf(standNear(s).y) + 1;                  // the floor the player stands on to reach it
+    const wrong = ITEMS.flatMap(it => it.spots.map((s, k) => { const parts = it.hint.split(' / '), h = parts[Math.min(k, parts.length - 1)], f = (h.match(/\((\d)F\)/) ?? it.hint.match(/\((\d)F\)/))[1]; return +f === floorAt(s) ? '' : `${s.at}: hint ${f}F, really ${floorAt(s)}F`; })).filter(Boolean);
+    add('every item hint names the right floor', !wrong.length, wrong.join(', ') || ITEMS.map(it => it.spots.map(s => `${s.at} ${floorAt(s)}F`).join(', ')).join(', ')); }
   const nav = getNav(), rngOf = seed => () => (seed = seed*16807 % 2147483647)/2147483647, FL = [0, 1, 2, 3].map(f => nav.nodes.filter(n => Math.abs(n.y - L[f]) < 0.3).length);
   add('waypoints on all four floors, all connected', FL.every(n => n > 80), `${nav.nodes.length} waypoints (1F–4F: ${FL.join(', ')}), ${nav.dropped} dropped, ${nav.ms.toFixed(0)} ms`);
   resetDoors(0);                                                      // from here on every door is closed: the ghost has to open them
