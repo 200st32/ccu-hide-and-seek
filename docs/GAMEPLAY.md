@@ -82,7 +82,7 @@ Ghosts don't stack: when patrolling, they pick different areas.
 - Backpack and flashlight don't cut through the body.
 
 ## HUD
-Item checklist (中文 + English) bottom right, ticked when found. On touch screens it sits above the Jump button.
+The minimap has dark night colours in ghost mode. Item checklist (中文 + English) bottom right, ticked when found. On touch screens it sits above the Jump button.
 
 ## Build steps
 1. One ghost on the 1F atrium only: patrol, sight, chase, turn stop, catch, 3 lives, game over, restart.
@@ -98,6 +98,7 @@ Item checklist (中文 + English) bottom right, ticked when found. On touch scre
 9. Student look. Screenshots from the front, side and back, standing, running and kneeling. `?bench` before and after, with 3 ghosts.
 10. Playtest fixes: no duplicate club names; items that look like normal objects + pick-up button; darker night + brightness slider.
     Screenshots of all 10 item spots, and of the night before and after.
+11. Polish: shoulder camera, even glow, beam that fades out, weak light from an empty flashlight, night minimap.
 
 The ghost and game rules stay separate from rendering, so they can move to the multiplayer server later.
 

@@ -68,6 +68,7 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 @media(orientation:landscape){.touch #where{left:40%}.touch #stam{left:40%}}
 #help2{display:none}
 .night #help2{display:inline}
+.night #mini{border-color:rgba(170,185,220,.45);background:#1a2436}
 .night #game{background:#070b15}
 #vig{inset:0;display:none;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(0,0,0,.6) 100%)}
 .night #vig{display:block}
@@ -141,7 +142,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 <body>
 <canvas id="game"></canvas>
 <div class="hud" id="vig"></div>
-<div class="hud" id="title"><b>中正大學 · 活動中心</b><span>Student Activity Center · step 2 (one building)</span></div>
+<div class="hud" id="title"><b>中正大學 · 活動中心</b><span>Student Activity Center</span></div>
 <div class="hud" id="where"><i id="flr">3F</i><span id="place">正門 Main Entrance</span></div>
 <canvas class="hud" id="mini" width="500" height="312"></canvas>
 <div class="hud" id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>C</kbd> kneel 蹲下<br>Move mouse to look &nbsp; Scroll to zoom &nbsp; <span id="lock">Click to lock mouse</span><span id="help2"><br><kbd>F</kbd> 手電筒 flashlight &nbsp; <kbd>E</kbd> 撿起／開門 pick up / door &nbsp; <kbd>M</kbd> 聲音 sound</span></div>
@@ -2814,8 +2815,17 @@ const mapBase = [0, 1, 2, 3].map(f => {
   g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 4; g.fillText((f + 1) + 'F', 10, 8);
   return c;
 });
+// night version of the map: greyer, dark blue, same shapes; the floor number stays white
+const MAP_NIGHT = {grey:0.55, tint:'#6c7cab'}, mapNight = [];
+function nightMap(f){
+  const c = document.createElement('canvas'); c.width = mini.width; c.height = mini.height; const g = c.getContext('2d');
+  g.drawImage(mapBase[f], 0, 0); g.globalCompositeOperation = 'saturation'; g.globalAlpha = MAP_NIGHT.grey; g.fillStyle = '#808080'; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'multiply'; g.globalAlpha = 1; g.fillStyle = MAP_NIGHT.tint; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-over'; g.fillStyle = '#dfe6f7'; g.font = '800 34px "Noto Sans TC", sans-serif'; g.textBaseline = 'top'; g.fillText((f + 1) + 'F', 10, 8);
+  return c;
+}
 function drawMini(f){
-  mg.drawImage(mapBase[f], 0, 0);
+  mg.drawImage(NIGHT_U.value ? mapNight[f] ??= nightMap(f) : mapBase[f], 0, 0);
   const x = Math.max(MAP.x0, Math.min(MAP.x1, player.pos.x)), z = Math.max(MAP.z0, Math.min(MAP.z1, player.pos.z));
   mg.save(); mg.translate((x - MAP.x0)*MK, (z - MAP.z0)*MK); mg.rotate(-player.heading);
   mg.fillStyle = '#ff4d4d'; mg.strokeStyle = '#fff'; mg.lineWidth = 3;

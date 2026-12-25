@@ -149,6 +149,10 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - New student models vs. the old ones (3 ghosts, uncapped, 1280×760, atrium close-up): ~990 → ~920 fps. Screenshots in `docs/screenshots/`.
 - `?ghost&bench=…` spawns all 3 ghosts; `?countdown=20` shortens the countdown. Night scene, RTX 4060 Ti: 200 fps with vsync (200 Hz); uncapped (measured with two ghosts) ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
 - Colliders have `cam` (stops the camera) and `see` (stops the ghost's sight: solid furniture yes, glass / railings no); `solid()` sets `see` from the material.
+- Camera: `placeCamera(visY, dt, want)`, `SHOULDER` m to the right in ghost mode only; `?test=items` checks 2500 random views for walls. E picks by `viewRay()` / `offCentre` (screen centre).
+- Night light shaders: `THREE.ShaderChunk.lights_fragment_begin` is patched near the top of `sac.html`: a point light with decay 0 = the even glow (`NIGHT.self`), every spot light = the
+  flashlight with its own fall-off (`WRAP`, `CURVE`, `NIGHT.flash[2]` = distance where 1/e is left). Adding another point light with decay 0 or another spot light would use these too. `?gpu` uses plain lights.
+- Empty flashlight: `SPARE_*` in `GAME`, `game.spare` / `spareWait`, player input `spark`; `lightOn()` = any light, `flash.on` = the normal one.
 - Kneeling: `player.kneel` / `kneelT` (blend 0..1), numbers `KNEEL_*` in `GAME`; works in explore mode too.
 - Battery rules are in `ghost-game.js` (`BATTERY_*`, `power`, `placeBattery`); batteries lie on waypoints with a `floor` number (grid waypoints, not doorways / stairs).
   `NIGHT.itemDark` keeps working lamps away from items.
