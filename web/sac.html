@@ -193,6 +193,18 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;          // sRGB output
 renderer.toneMapping = THREE.ACESFilmicToneMapping;          // ACES filmic tone mapping
 const EXPOSURE = 0.9; renderer.toneMappingExposure = EXPOSURE;
 
+// Night lights (ghost mode): a point light with decay 0 is the faint glow around the player. It lights every surface evenly, whichever way it
+// faces, and only fades with distance (a normal point light makes a bright patch on the nearest wall). There are no point lights by day.
+if (THREE.ShaderChunk?.lights_fragment_begin){
+  const at = 'getPointLightInfo( pointLight, geometryPosition, directLight );';
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(at, at + `
+		if ( pointLight.decay == 0.0 ) {
+			float glowD = length( pointLight.position - geometryPosition ) / pointLight.distance;
+			reflectedLight.indirectDiffuse += pointLight.color * exp( - glowD * glowD ) * BRDF_Lambert( material.diffuseColor ) * ( 0.75 + 0.25 * dot( geometryNormal, directLight.direction ) );
+			directLight.color = vec3( 0.0 );
+		}`);
+}
+
 const scene = new THREE.Scene();
 const SKY = 0xa8d8f0;
 scene.background = new THREE.Color(SKY);
@@ -2952,7 +2964,7 @@ const ITEMS = [
 const NIGHT = {sky:0x03050a, fog:[6, 110], env:0.004, moon:[0x8ea6e8, 0.42], exposure:1.05,
   hemi:[0x33446a, 0x141821], ambient:0x45557a, indoor:[0.03, 0.006], open:[0.65, 0.15],   // colours; [hemisphere, ambient] strength indoors / under the open sky
   openRate:1.2,                                                          // how fast that changes when walking in or out (1/s), like eyes getting used to it
-  self:[0x9db2da, 1.45, 11.5, 1, 2.1],                                       // faint glow around the player: colour, intensity (cd), reach (m), decay, height (m)
+  self:[0xa9b8d8, 0.25, 5.2, 0, 1.4],                                      // faint glow around the player: colour, strength, distance (m) at which 1/e of it is left, decay 0 (= even light, see lights_fragment_begin), height (m)
   lampShare:0.2, lamp:[0xffdfae, 8, 7.5], lampLights:3, itemDark:11,                 // share of lamps still working; colour, intensity (cd), reach (m); how many really cast light
   flash:[0xfff1d8, 50, 34, 0.56], flashDecay:1.2, flashNear:[2.6, 0.3],                   // colour, intensity, reach, half angle; closer than this (m) the beam is dimmed, down to this share, so near things don't turn plain white
   bounce:[0xffe9c8, 3, 8, 0.9],                                        // light thrown back from the spot the beam hits: colour, intensity, reach, distance from the surface (m)

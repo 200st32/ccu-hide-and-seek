@@ -65,7 +65,8 @@ Ghosts don't stack: when patrolling, they pick different areas.
 
 ## Night
 - **Light off, indoors:** walls, doors and furniture are visible within about 4 m, dark shapes to about 8 m, nothing useful beyond that.
-  A very faint glow around the player (about 4 m, no shadow) keeps it from being fully black.
+  A very faint glow around the player (about 4 m, no shadow) keeps it from being fully black. It is even: no bright patch on a wall nearby, and
+  pale walls stay darker than they were in the first night version.
 - **Outdoors and in the atrium** moonlight stays a little brighter: enough to find the way, not to spot items.
 - The few working lamps are small islands of light. The ghosts' eyes are visible in the dark from far away.
 - **Light on:** the beam clearly beats the darkness, with some soft bounce light around the spot it hits.
