@@ -31,7 +31,33 @@ Speed and stamina are the same as in explore mode (jog 4.5 m/s, sprint 7.5 m/s).
   2 s after it unfreezes.
 
 ## Countdown
-5:00 on screen. At 0:00 a second ghost spawns on another floor, far from the player, with a loud warning.
+5:00 on screen. At 0:00 a second ghost spawns on another floor, far from the player, with a loud warning. The countdown then
+restarts at 5:00, and at 0:00 a third ghost spawns with the same distance and warning rules. Maximum 3 ghosts. After that a ghost
+count replaces the countdown.
+Ghosts don't stack: when patrolling, they pick different areas.
+
+## Kneeling (step 7)
+- C toggles kneeling (plus a touch button). Speed 2 m/s, no sprint or jump. Pressing Shift or Space stands up. Not Ctrl.
+- Animations: `Crouch_Idle_Loop` and `Crouch_Fwd_Loop` from `anims.glb`.
+- The camera, the flashlight and the points of the player the ghost can see (about 0.9 and 0.4 m) are lower, so low cover really
+  blocks the ghost's sight.
+- A ghost's sight range is 40% shorter against a kneeling player. It can still catch a kneeling player.
+
+## Flashlight battery (step 8)
+- 120 s of light when full, drains only while on. Starts full. Battery bar on the HUD.
+- Below 20% the light dims and flickers. At 0 it turns off and F only clicks.
+- A battery adds 60 s, up to full. If the flashlight is already full, the battery stays there.
+- At most 3 batteries in the building at once, on different floors. 30 s after one is taken a new one appears at a random spot the
+  player can reach, at least 25 m from the player and out of sight.
+- Batteries give off a small glint, visible within about 8 m.
+- Without the flashlight the player sees walls and doorways nearby, but not items across a room.
+
+## Student look (step 9)
+- Both characters look like Taiwanese university students: slimmer and less muscular, hoodie or T-shirt, jeans, sneakers, backpack,
+  in varied colours. CC0 or original models only, credited in `web/models/CREDITS.md`. No brand logos.
+- A flashlight in the right hand, attached to the hand bone. That arm is raised when the light is on, over the walk, sprint and kneel
+  animations. The beam starts at the flashlight.
+- Backpack and flashlight don't cut through the body.
 
 ## HUD
 Item checklist (中文 + English) bottom right, ticked when found. On touch screens it sits above the Jump button.
@@ -44,6 +70,10 @@ Item checklist (中文 + English) bottom right, ticked when found. On touch scre
 4. Countdown and second ghost.
 5. Scary mood: night lighting, flashlight (F key), flickering lights, original ghost model, heartbeat, footsteps and scream
    made with Web Audio. No gore. Check the frame rate with `?bench`.
+6. Third ghost, and ghosts that patrol different areas.
+7. Kneeling. Test: behind a counter the player is seen when standing and not seen when kneeling.
+8. Flashlight battery. Screenshots with the light on and off.
+9. Student look. Screenshots from the front, side and back, standing, running and kneeling. `?bench` before and after, with 3 ghosts.
 
 The ghost and game rules stay separate from rendering, so they can move to the multiplayer server later.
 
