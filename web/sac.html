@@ -30,6 +30,8 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 #where i{font-style:normal;background:#ffd34d;color:#1d2a1f;border-radius:6px;padding:0 7px;font-size:14px}
 #mini{top:calc(14px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));width:250px;height:156px;border-radius:10px;border:2px solid rgba(255,255,255,.85);background:#6aa84f;box-shadow:0 2px 10px rgba(0,0,0,.3)}
 #help{bottom:14px;left:calc(16px + env(safe-area-inset-left));background:rgba(20,30,25,.6);padding:10px 14px;border-radius:10px;text-shadow:none;font-size:13px;line-height:1.7}
+#help{transition:opacity .4s}
+#help.off{opacity:0}
 #help kbd{display:inline-block;min-width:22px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.22);text-align:center;font:inherit;font-weight:800}
 #stam{bottom:18px;left:50%;transform:translateX(-50%);width:200px;height:10px;border-radius:6px;background:rgba(0,0,0,.35);overflow:hidden}
 #doorBtn{position:fixed;left:50%;bottom:calc(44px + env(safe-area-inset-bottom));transform:translateX(-50%);display:none;z-index:3;font:800 15px "Noto Sans TC",sans-serif;padding:10px 18px;min-height:44px;border:2px solid rgba(255,255,255,.8);border-radius:999px;background:rgba(20,30,25,.7);color:#fff;cursor:pointer;touch-action:none}
@@ -156,7 +158,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 <div class="hud" id="title"><b>中正大學 · 活動中心</b><span>Student Activity Center</span></div>
 <div class="hud" id="where"><i id="flr">3F</i><span id="place">正門 Main Entrance</span></div>
 <canvas class="hud" id="mini" width="500" height="312"></canvas>
-<div class="hud" id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>C</kbd> kneel 蹲下<br>Move mouse to look &nbsp; Scroll to zoom &nbsp; <span id="lock">Click to lock mouse</span><span id="help2"><br><kbd>F</kbd> 手電筒 flashlight &nbsp; <kbd>E</kbd> 撿起／開門 pick up / door &nbsp; <kbd>M</kbd> 聲音 sound</span></div>
+<div class="hud" id="help"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Shift</kbd> sprint &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>C</kbd> kneel 蹲下<br>Move mouse to look &nbsp; Scroll to zoom &nbsp; <span id="lock">Click to lock mouse</span> &nbsp; <kbd>H</kbd> 說明 hide / show<span id="help2"><br><kbd>F</kbd> 手電筒 flashlight &nbsp; <kbd>E</kbd> 撿起／開門 pick up / door &nbsp; <kbd>M</kbd> 聲音 sound</span></div>
 <div class="hud" id="stam"><i></i></div>
 <button id="doorBtn" type="button"></button>
 <div class="hud" id="info"></div>
@@ -3696,9 +3698,14 @@ function loop(){
 }
 renderer.setAnimationLoop(loop);
 
+// the controls box goes away by itself HELP_S after a game starts; H shows or hides it (from then on it only listens to H)
+const HELP_S = 20, helpEl = document.getElementById('help'); let helpTimer = 0, helpByHand = false;
+const showHelp = on => { clearTimeout(helpTimer); helpEl.classList.toggle('off', !on); };
+addEventListener('keydown', e => { if (e.code === 'KeyH' && !e.repeat && !e.ctrlKey && !e.metaKey && running){ helpByHand = true; showHelp(helpEl.classList.contains('off')); } });
 function start(){
   document.getElementById('start')?.remove();
   running = true; clock.getDelta();
+  if (!helpByHand){ showHelp(true); helpTimer = setTimeout(() => showHelp(false), HELP_S*1000); }
 }
 document.getElementById('go').addEventListener('click', () => {
   if (MOBILE) document.documentElement.requestFullscreen?.({navigationUI:'hide'})?.catch?.(() => {});

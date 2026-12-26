@@ -117,7 +117,7 @@ How to tell: the bad bento has flies, the clock ticks, and the two snack bags di
 - Backpack and flashlight don't cut through the body.
 
 ## HUD
-The minimap has dark night colours in ghost mode. Item checklist (中文 + English) bottom right, ticked when found. On touch screens it sits above the Jump button.
+The box with the controls disappears 20 s after the game starts. H shows or hides it. The minimap has dark night colours in ghost mode. Item checklist (中文 + English) bottom right, ticked when found. On touch screens it sits above the Jump button.
 
 ## Build steps
 1. One ghost on the 1F atrium only: patrol, sight, chase, turn stop, catch, 3 lives, game over, restart.
