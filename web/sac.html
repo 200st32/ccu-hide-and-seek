@@ -2897,6 +2897,8 @@ const ghostWorld = {
   },
   pianoRoom(x, y, z){ const r = PIANO.room, [u, v] = PIANO.uv(x, z); return Math.abs(y - r.y) < 1.5 && u > 0 && u < r.W && v > PIANO_IN && v < r.D; },
   get piano(){ return PIANO.keysAt; },
+  theatre: (x, y, z) => x > SX + 0.5 && x < WX - 0.4 && z > TN + 0.3 && z < TZ1 - 0.3 && y < L[3],
+  stage: {x:(SX - 63.6)/2, y:1, z:-27.25},
   exitSide(x, y, z){ const v = vOf(x, z); return Math.abs(y - L[2]) < 1.5 && Math.abs(uOf(x, z)) < 5 && Math.abs(v) < 3 ? (v > 0 ? 'in' : 'out') : null; },   // main entrance, 3F
   doorAhead(p, heading, reach){
     const dx = Math.sin(heading)*reach, dz = Math.cos(heading)*reach;
@@ -3151,7 +3153,8 @@ function makeGhost(){
   for (const [q, hem] of [[coat, 0.25], [cape, 1.3]]){ const p = q.attributes.position; for (let i = 0; i < p.count; i++){ const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), f = 1 + 0.09*Math.sin(a*9 + (q === cape ? 1 : 0))*Math.max(0, 1.75 - y); p.setXYZ(i, x*f, y < hem ? y - 0.16*hash(Math.round((a + 4)*6.37) + hem) + 0.05*Math.sin(a*5) : y, z*f*0.8); } q.computeVertexNormals(); }
   const hood = new THREE.SphereGeometry(0.235, 28, 18, Math.PI/2 + 0.75, TAU - 1.5, 0, Math.PI*0.86); hood.scale(0.95, 1.22, 1.12); hood.rotateX(0.1); hood.translate(0, 1.95, 0.05);   // open towards +z
   const inside = new THREE.SphereGeometry(0.2, 20, 14); inside.scale(0.95, 1.2, 0.85); inside.translate(0, 1.94, 0.04);
-  mesh([paint(coat, COAT), paint(cape, 0x141a1f), paint(hood, COAT), paint(inside, VOID), paint(new THREE.CylinderGeometry(0.285, 0.285, 0.06, 24).scale(1, 1, 0.82).translate(0, 1.12, 0), 0x2c1c10)], cloth, tilt);
+  const head = new THREE.Group(); tilt.add(head); mesh([paint(hood, COAT), paint(inside, VOID)], cloth, head);                       // turns about the ghost's own axis
+  mesh([paint(coat, COAT), paint(cape, 0x141a1f), paint(new THREE.CylinderGeometry(0.285, 0.285, 0.06, 24).scale(1, 1, 0.82).translate(0, 1.12, 0), 0x2c1c10)], cloth, tilt);
   // key ring
   const keys = new THREE.Group(); keys.position.set(0.27, 1.1, 0.12); tilt.add(keys);
   mesh([paint(new THREE.TorusGeometry(0.07, 0.008, 6, 18).translate(0, -0.07, 0), BRASS), ...[-0.5, -0.15, 0.2, 0.55].map(a => paint(new THREE.BoxGeometry(0.022, 0.13, 0.008).translate(0, -0.2, 0).rotateZ(a), BRASS))], skin, keys);
@@ -3162,11 +3165,11 @@ function makeGhost(){
       ...[-0.036, -0.012, 0.012, 0.036].map((x, i) => paint(new THREE.CylinderGeometry(0.011, 0.004, 0.24 + (i % 3 ? 0.05 : 0), 6).translate(0, -0.13, 0).rotateZ(x*4).translate(x, -0.63, 0.005), SKIN))], skin, lo);
     return [up, lo]; };
   const leg = s => { const l = new THREE.Group(); l.position.set(s*0.13, 0.62, 0); g.add(l); mesh([paint(new THREE.CylinderGeometry(0.07, 0.06, 0.55, 8).translate(0, -0.28, 0), BOOT), paint(new THREE.BoxGeometry(0.14, 0.11, 0.3).translate(0, -0.565, 0.06), BOOT)], skin, l); return l; };
-  const eye = new THREE.MeshBasicMaterial({color:GHOST_EYE.calm, fog:false, toneMapped:false}), eyes = new THREE.Mesh(mergeGeometries([-1, 1].map(s => new THREE.SphereGeometry(0.021, 10, 8).scale(1.25, 0.8, 1).translate(s*0.066, 1.985, 0.205))), eye); tilt.add(eyes);
-  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.05, 14, 10).translate(0, 0, 0), new THREE.MeshBasicMaterial({color:0x5a0f08, fog:false})); mouth.position.set(0, 1.86, 0.18); tilt.add(mouth);
+  const eye = new THREE.MeshBasicMaterial({color:GHOST_EYE.calm, fog:false, toneMapped:false}), eyes = new THREE.Mesh(mergeGeometries([-1, 1].map(s => new THREE.SphereGeometry(0.021, 10, 8).scale(1.25, 0.8, 1).translate(s*0.066, 1.985, 0.205))), eye); head.add(eyes);
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.05, 14, 10).translate(0, 0, 0), new THREE.MeshBasicMaterial({color:0x5a0f08, fog:false})); mouth.position.set(0, 1.86, 0.18); head.add(mouth);
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 1, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.7)'); gr.addColorStop(0.3, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), color:GHOST_EYE.calm, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, fog:false, opacity:0.55})); halo.scale.setScalar(0.3); halo.position.set(0, 1.985, 0.26); tilt.add(halo);
-  g.userData = {tilt, eye, halo, mouth, keys, arms:[arm(-1), arm(1)], legs:[leg(-1), leg(1)], phase:0, run:0, reach:0, open:0, half:0}; scene.add(g); return g;
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), color:GHOST_EYE.calm, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, fog:false, opacity:0.55})); halo.scale.setScalar(0.3); halo.position.set(0, 1.985, 0.26); head.add(halo);
+  g.userData = {tilt, head, eye, halo, mouth, keys, arms:[arm(-1), arm(1)], legs:[leg(-1), leg(1)], phase:0, run:0, reach:0, open:0, half:0}; scene.add(g); return g;
 }
 function animateGhost(o, g, dt, t){
   const u = o.userData, k = 1 - Math.exp(-dt*9), run = g.state === 'chase' ? 1 : 0, angry = run || g.state === 'scream' || g.state === 'turnstop', scream = g.state === 'scream', frozen = g.state === 'frozen';
@@ -3182,6 +3185,22 @@ function animateGhost(o, g, dt, t){
   const c = frozen ? GHOST_EYE.frozen : angry ? GHOST_EYE.angry : GHOST_EYE.calm; u.eye.color.setHex(c); u.halo.material.color.setHex(c); u.halo.scale.setScalar(Math.max(angry ? 0.42 : 0.3, o.position.distanceTo(camera.position)*NIGHT.eyeFar));
 }
 
+// ---------- the vision on the theatre stage (game.scare): a spotlight from above, a ghost with its back to the player, its head turns, gone ----------
+// The light is one of the lamp lights borrowed for these seconds (a light of its own would make every shader slower); the sharp edge is a glowing disc.
+const SCARE = {color:0xfff0d2, power:62, up:4.2, lamp:11.5, r:1.7, cone:0.05, disc:0.25, head:3, eyes:0.55};   // light colour, strength (cd), height of the light over the stage, of the visible lamp, radius of the lit circle (m), opacity of beam and circle, how far the head turns (rad), when in the turn the eyes light up
+let vision = null;
+function makeVision(){
+  const g = new THREE.Group(), glow = (geo, o) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:SCARE.color, transparent:true, opacity:o, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide, fog:false})); g.add(m); return m; };
+  glow(new THREE.CylinderGeometry(0.16, SCARE.r, SCARE.lamp, 40, 1, true).translate(0, SCARE.lamp/2, 0), SCARE.cone); glow(new THREE.CircleGeometry(SCARE.r, 48).rotateX(-Math.PI/2).translate(0, 0.015, 0), SCARE.disc);
+  const ghost = makeGhost(); scene.remove(ghost); g.add(ghost); g.visible = false; scene.add(g); return {g, ghost};
+}
+function updateVision(t){
+  const s = ghostGame.scare, on = !!s && s.t >= 0; if (vision) vision.g.visible = on; if (!on) return;
+  vision ??= makeVision(); const at = ghostWorld.stage, {g, ghost} = vision, u = ghost.userData, k = Math.max(0, Math.min(1, (s.t - GAME.SCARE_BACK_S)/GAME.SCARE_TURN_S)), e = k*k*(3 - 2*k), a = SCARE.head*e; g.visible = true;
+  g.position.set(at.x, at.y, at.z); ghost.rotation.y = s.heading; u.head.rotation.y = a; u.tilt.rotation.x = 0.06; u.tilt.rotation.z = 0.015*Math.sin(t*1.3); u.arms.forEach(([up, lo], i) => { up.rotation.z = (i ? 1 : -1)*0.09; lo.rotation.x = -0.1; });
+  u.eye.color.setHex(k > SCARE.eyes ? GHOST_EYE.angry : 0x050505); u.halo.visible = k > SCARE.eyes; u.halo.material.color.setHex(GHOST_EYE.angry); u.halo.scale.setScalar(0.42); u.mouth.scale.set(0.8, 0.12 + 0.9*Math.max(0, k - 0.8)*5*0.4, 0.5);
+  const l = night.pool.at(-1); l.l = null; l.fade = 0; l.p.position.set(at.x, at.y + SCARE.up, at.z); l.p.intensity = SCARE.power*(s.t < 0.12 ? 1.5 : 1);
+}
 // ---------- game session + HUD ----------
 const GHOST_DEBUG = Q.has('ghostdebug');
 const livesEl = document.getElementById('lives'), toastEl = document.getElementById('toast'), hurtEl = document.getElementById('hurt'), overEl = document.getElementById('over');
@@ -3209,8 +3228,8 @@ function startGhost(){
   yaw = SPAWN_YAW; pitch = 0.28;
   ghostObjs.forEach(o => scene.remove(o));
   resetDoors();
-  ghostGame = createGame({world:ghostWorld, nav:getNav(), player:ghostPlayer(), items:ITEMS, countdown:+Q.get('countdown') || GAME.COUNTDOWN_S});   // ?countdown=20: seconds between new ghosts, to try them out quickly
-  showItems(); drawList();
+  ghostGame = createGame({world:ghostWorld, nav:getNav(), player:ghostPlayer(), items:ITEMS, countdown:+Q.get('countdown') || GAME.COUNTDOWN_S, alwaysScare:Q.has('scare')});   // ?countdown=20: seconds between new ghosts, to try them out quickly
+  if (vision) vision.g.visible = false; showItems(); drawList();
   ghostGame.addGhost(ghostStart(player.pos));
   ghostObjs = ghostGame.ghosts.map(makeGhost);
   overEl.style.display = 'none'; livesEl.style.display = clockEl.style.display = 'block'; battEl.style.display = 'flex'; battTxt = ''; drawLives(); drawClock();
@@ -3226,7 +3245,7 @@ async function beginGhost(){
   const b = document.getElementById('goGhost'); if (b) b.textContent = '準備中… Loading';
   renderer.setAnimationLoop(null); await new Promise(r => setTimeout(r, 60));   // let the label appear
   try {
-    getNav(); setNight(); ghostObjs = [makeGhost()]; ITEMS.forEach((it, i) => { itemObjs[i] ??= makeItem(it.id); }); batteryObjs[0] ??= makeBattery();
+    getNav(); setNight(); ghostObjs = [makeGhost()]; vision ??= makeVision(); ITEMS.forEach((it, i) => { itemObjs[i] ??= makeItem(it.id); }); batteryObjs[0] ??= makeBattery();
     if (!Q.has('gpu')){ renderer.setRenderTarget(composer?.renderTarget1 ?? null); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); }
   } catch (e){ console.warn('shaders will be built on the way', e); renderer.setRenderTarget(null); }
   ghostReady = true; startGhost(); clock.getDelta(); lastReal = performance.now(); renderer.setAnimationLoop(loop);
@@ -3247,6 +3266,7 @@ function updateGhost(dt){
   const events = running ? ghostGame.update(dt, ghostPlayer()) : []; pickNow = null; sparkNow = false;
   for (const e of events){
     if (e.type === 'peep'){ voice.scream(e.voice); subtitle(`「${voice.WORDS}」<br><small>${e.voice === 'f' ? 'Woman' : 'Man'}: “Aah! A pervert!”</small>`); }
+    if (e.type.startsWith('scare')){ const p = ghostWorld.stage; snd.sound({scare:'spotlight', scareturn:'creak', scarebang:'bang'}[e.type], {...soundPlace(p.x, p.y, p.z), gain:0.9}); }
     if (e.type === 'spare') snd.sound('spare');
     if (e.type === 'spareoff') snd.sound('click');
     if (e.type === 'door' || e.type === 'doorshut') snd.sound('door', doorPlace(e.door), e.type === 'doorshut');
@@ -3275,7 +3295,7 @@ function updateGhost(dt){
     let d = g.heading - o.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); o.rotation.y += d*k;
     animateGhost(o, g, dt, t);
   });
-  updateNight(dt, t, near); if (running) ghostRhythm(dt, near, ghostGame.ghosts.some(g => g.state === 'chase' || g.state === 'scream'));
+  updateNight(dt, t, near); updateVision(t); if (running) ghostRhythm(dt, near, ghostGame.ghosts.some(g => g.state === 'chase' || g.state === 'scream'));
   animateItems(dt, performance.now()/1000); animatePiano(dt);
   if (GHOST_DEBUG) drawGhostDebug();
 }
@@ -3660,6 +3680,10 @@ function runGhostTests(out){                       // rule tests on an empty fie
     }
     add(`walks to ${it.zh} @ ${s.at} from all 4 floors`, !bad, bad || `at most ${worst.toFixed(0)} s`);
   }
+  if (part('items')){                                                 // the theatre: from every entrance the stage comes into view, back stage and corridor 1 don't count
+    const T = ghostWorld.theatre, S = ghostWorld.stage, go = (x, y, z) => { const pl = {x:-20, y, z:-14, light:true, look:0}, game = createGame({world:ghostWorld, nav, player:pl, alwaysScare:true}), log = [...game.update(DT, pl)]; Object.assign(pl, {x, z, look:Math.atan2(S.x - x, S.z - z)}); for (let i = 0; i < 5; i++) log.push(...game.update(DT, pl)); return log.some(e => e.type === 'scare'); };
+    const bad = [[-48.85, 0, -16.5], [-48.85, 0, -38], [-32, 4, -16.5], [-29.3, 8, -23.3]].filter(p => !go(...p)), out = [[-32, 4, -13.5], [-20, 8, -23], [-72, 1, -22.6]].filter(p => T(...p));
+    add('theatre: the stage is in view from all 4 entrances, outside doesn\'t count', !bad.length && !out.length && Math.abs(groundAt(S.x, S.z, 1.2) - S.y) < 0.05, [...bad, ...out].map(String).join(' | ')); }
   if (part('items')){                                                 // the piano: starts when the player walks in through the door, the light stops it, keys and bench stand free
     const r = PIANO.room, pl = {x:0, y:r.y, z:0, light:true, look:0}, log = [], game = createGame({world:ghostWorld, nav, player:{x:-120, y:0, z:-70}, rng:() => 0.5}), put = (u, v, lu, lv) => { const [x, z] = r.P(u, v), [x2, z2] = r.P(lu, lv); Object.assign(pl, {x, z, look:Math.atan2(x2 - x, z2 - z)}); }, run = s => { for (let t = 0; t < s; t += DT) log.push(...game.update(DT, pl).map(e => e.type)); };
     const door = r.W/2; put(door, -1, door, 5); run(0.5); const quiet = !log.includes('piano'); put(door, 0.8, door, 5); run(2.5); const plays = !!game.piano; put(door - 4, 3, 0.5, PIANO_V); run(0.1); const stop = log.includes('pianostop') && !game.piano;

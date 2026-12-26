@@ -163,6 +163,8 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **Subtitle and scream** also come when the player runs through; the restroom entrance in front of the doorways doesn't count.
 - **Piano:** "hits it" means pointing within 22° of the keys (seen from above) from up to 15 m, with nothing between. It always gets to play for 1 s.
   Without the light it plays to the end (4 to 6 s). Ghosts don't react to it.
+- **Theatre:** the 35% is rolled at every entry until it has happened once. The light waits until the player looks at the stage (within 40°) from the audience side.
+  The whole scene takes 4.3 s. Real ghosts don't react to it.
 - **E button:** a battery that a full flashlight can't take never blocks a door button. Glass counts as a wall, furniture doesn't.
 - **Beam:** it tilts down further when the player looks down, so that it lights a table right in front of them. Near things get less light, so they don't turn plain white.
 - **Darkness:** no working lamp hangs near an item. Moonlight follows the player: it fades in under the open sky or the glass roof and out indoors (about 1 s).

@@ -52,6 +52,10 @@ Object.assign(play, {
       for (const m of [1, 1.008]){ const o = ac.createOscillator(), l = ac.createOscillator(), lg = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(base*m, t); o.frequency.exponentialRampToValueAtTime(base*1.75*m, t + 0.14); o.frequency.setValueAtTime(base*1.75*m, t + 0.4); o.frequency.exponentialRampToValueAtTime(base*1.1*m, t + d);
         l.frequency.value = 9; lg.gain.value = base*0.05; l.connect(lg).connect(o.frequency); for (const x of [o, l]){ x.start(t); x.stop(t + d + 0.05); } o.connect(b); } }
     hiss(t, d, 'bandpass', f ? 3200 : 2100, 1, env(t, 0.2, 0.03, d*0.8)); },
+  // the vision in the theatre: a big switch, a slow creak while the head turns, the lamp bursting
+  spotlight(place){ const t = ac.currentTime; tone('square', 140, 60, t, 0.05, env(t, 0.7, 0.002, 0.07, place)); hiss(t, 0.05, 'bandpass', 1800, 1, env(t, 0.7, 0.001, 0.06, place)); tone('sawtooth', 100, 100, t + 0.05, 2, env(t + 0.05, 0.05, 0.1, 2.1, place)); },
+  creak(place){ const t = ac.currentTime; for (let k = 0; k < 13; k++){ const s = t + k*0.13 + Math.random()*0.04; hiss(s, 0.035, 'bandpass', 520 + k*22 + Math.random()*160, 9, env(s, 0.9, 0.003, 0.05, place)); } },
+  bang(place){ const t = ac.currentTime; tone('sine', 120, 26, t, 1.1, env(t, 1, 0.002, 1.2, place)); hiss(t, 0.35, 'lowpass', 2400, 0.7, env(t, 1, 0.001, 0.4, place)); for (let k = 0; k < 9; k++){ const s = t + 0.12 + Math.random()*0.7; tone('triangle', 3000 + Math.random()*3500, 2500, s, 0.07, env(s, 0.09, 0.001, 0.09, place)); } },
   // one note of an old, slightly out-of-tune upright piano
   piano(place, midi){ const t = ac.currentTime, f = 440*2**((midi - 69)/12);
     for (const [m, v, d] of [[1, .5, 2.6], [1.004, .3, 2.2], [2.003, .2, 1.4], [3.01, .1, .9], [4.02, .05, .6]]) tone(m === 1 ? 'triangle' : 'sine', f*m, f*m, t, d, env(t, v, 0.006, d, place)); hiss(t, 0.04, 'bandpass', 900, 1, env(t, 0.12, 0.002, 0.05, place)); },

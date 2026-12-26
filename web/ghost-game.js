@@ -9,6 +9,7 @@
 //   exitSide(x, y, z)          'in' just inside the exit doorway, 'out' just outside it, else null
 //   restroomAt(x, y, z)        {id, sex} of the restroom at this point ('m' = men's, 'f' = women's), or null
 //   pianoRoom(x, y, z), piano  is this point in the piano room? the point where the piano's keys are
+//   theatre(x, y, z), stage    is this point in the audience part of the theatre? the centre of the stage
 //   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
 // The player is {x, y, z, light, kneel, sex, look, pick}: sex = 'm' or 'f', look = heading of the view, pick = id of the thing to pick up now (from game.target),
@@ -48,6 +49,9 @@ export const GAME = {
   PIANO_EVERY_S: 60, PIANO_BEAT_S: 0.55,       // not again within this time; length of one beat
   PIANO_LIGHT_M: 15, PIANO_LIGHT_DEG: 22,      // the flashlight hits it from this close, pointing at it within this angle (seen from above)
   PIANO_MIN_S: 1,                              // it always gets to play this long
+  // the vision on the theatre stage
+  SCARE_CHANCE: 0.35, SCARE_VIEW_DEG: 40,      // on entering; it waits until the player looks at the stage within this angle
+  SCARE_BACK_S: 2, SCARE_TURN_S: 1.8, SCARE_STARE_S: 0.5,    // stands with its back to the player, turns its head, stares, gone
   // catching
   CATCH_DIST: 1.2, CATCH_DY: 1.6, FREEZE_S: 5, IMMUNE_AFTER_FREEZE_S: 2,
   // path following
@@ -122,12 +126,13 @@ export function findPath(world, nav, a, b, climb = false){
 // ---------- game ----------
 // player passed to update(): {x, y, z, light, kneel} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
 //   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty, heard (goes to check a noise), peep (voice: 'f' | 'm'),
-//   piano (tune), pianoend, pianostop (the light hit it)
+//   piano (tune), pianoend, pianostop (the light hit it), scare, scareturn, scarebang
 // game.battery = seconds of light left, game.batteries = [{x, y, z, floor}]. They stand on nav.spots.
+// alwaysScare: the vision in the theatre comes every time (for trying it out)
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
-export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, spare:0, spareWait:0, piano:null, battery:GAME.BATTERY_S, batteries:[], respawn:[],
+export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, alwaysScare = false, rng = Math.random}){
+  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, spare:0, spareWait:0, piano:null, scare:null, battery:GAME.BATTERY_S, batteries:[], respawn:[],
     items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
@@ -325,6 +330,21 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     if (game.piano.t >= tuneLength(game.piano.tune)){ game.piano = null; emit('pianoend'); }
     else if (pl.light && game.piano.t >= GAME.PIANO_MIN_S && dist3(pl, p) < GAME.PIANO_LIGHT_M && pl.look != null && Math.abs(wrap(dirTo(pl, p) - pl.look)) < GAME.PIANO_LIGHT_DEG*DEG && world.sees({x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}, p)){ game.piano = null; emit('pianostop'); }
   }
+  // the vision in the theatre. game.scare = {t (seconds since the light went on, < 0: waiting to be looked at), heading (its back is to the player)}.
+  // It is not in game.ghosts: it can't see, catch or move.
+  let inTheatre = false, scared = false;
+  function theatre(dt, pl){
+    const now = !!world.theatre?.(pl.x, pl.y, pl.z), came = now && !inTheatre; inTheatre = now;
+    if (came && !game.scare && (alwaysScare || (!scared && rng() < GAME.SCARE_CHANCE))) game.scare = {t:-1};
+    const s = game.scare, at = world.stage; if (!s) return;
+    if (s.t < 0){
+      if (!now || (pl.look != null && Math.abs(wrap(dirTo(pl, at) - pl.look)) > GAME.SCARE_VIEW_DEG*DEG) || !world.sees({x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}, {x:at.x, y:at.y + 1.5, z:at.z})) return;
+      s.t = 0; s.heading = dirTo(pl, at); scared = true; emit('scare'); return;
+    }
+    const was = s.t; s.t += dt;
+    if (was < GAME.SCARE_BACK_S && s.t >= GAME.SCARE_BACK_S) emit('scareturn');
+    if (s.t >= GAME.SCARE_BACK_S + GAME.SCARE_TURN_S + GAME.SCARE_STARE_S){ game.scare = null; emit('scarebang'); }
+  }
   // where a new ghost appears: indoors, on another floor, far away, and not next to another ghost
   function spawnSpot(pl){
     const far = nav.nodes.filter(n => n.patrol !== false && Math.abs(n.y - pl.y) >= GAME.SPAWN_FLOOR_GAP), ok = far.filter(n => flat(n, pl) >= GAME.SPAWN_MIN_DIST);
@@ -342,7 +362,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     vel = {x:(pl.x - prev.x)/dt, z:(pl.z - prev.z)/dt}; prev = copy(pl);
     if (game.immune > 0 && (game.immune -= dt) <= 0){ game.immune = 0; emit('vulnerable'); }
     goals(pl); if (game.status !== 'playing') return;
-    restrooms(pl); piano(dt, pl);
+    restrooms(pl); piano(dt, pl); theatre(dt, pl);
     const bush = world.bushAt(pl.x, pl.y, pl.z);
     if (bush !== game.bush){ game.bush = bush; for (const g of game.ghosts) g.sawBush = bush !== null && g.visible; }   // seen going in: this bush won't help
     for (const g of game.ghosts){
