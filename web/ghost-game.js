@@ -45,6 +45,11 @@ export const GAME = {
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
   PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
   NOISE_SPEED: 4.5,                            // m/s, how fast a ghost comes to check a noise
+  // mystery items
+  TEA_S: 10, BENTO_S: 10,                      // no stamina loss / no sprint
+  SNACK_FREEZE_S: 5, SNACK_FAST_S: 10, SNACK_FAST: 1.15,     // green: nearest ghost frozen; yellow: nearest ghost this many times faster
+  CLOCK_RING_S: 5, CLOCK_TICK_DIST: 5,         // the alarm clock rings; its ticking is heard within this distance (m)
+  MYSTERY_GAP: 15,                             // they lie at least this far apart (m; one floor counts as FLOOR_WEIGHT m per metre)
   // the piano that plays by itself
   PIANO_EVERY_S: 60, PIANO_BEAT_S: 0.55,       // not again within this time; length of one beat
   PIANO_LIGHT_M: 15, PIANO_LIGHT_DEG: 22,      // the flashlight hits it from this close, pointing at it within this angle (seen from above)
@@ -61,6 +66,7 @@ export const GAME = {
   MAX_STEP_S: 1/60,                            // long frames are cut into steps of at most this
 };
 
+export const MYSTERY = ['tea', 'charm', 'green', 'bento', 'clock', 'yellow'];      // 3 good, 3 bad; one of each per game
 // its melodies, made up for this game: [note (MIDI number, 60 = middle C), beats]
 export const PIANO_TUNES = [
   [[57, 1], [60, 1], [64, 1], [63, 2], [60, 1], [57, 3]],
@@ -126,13 +132,15 @@ export function findPath(world, nav, a, b, climb = false){
 // ---------- game ----------
 // player passed to update(): {x, y, z, light, kneel} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
 //   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty, heard (goes to check a noise), peep (voice: 'f' | 'm'),
-//   piano (tune), pianoend, pianostop (the light hit it), scare, scareturn, scarebang
+//   piano (tune), pianoend, pianostop (the light hit it), scare, scareturn, scarebang,
+//   mystery (kind, ghost it hit), ringoff, blocked (the lucky charm stopped a catch)
+// game.mystery = [{id, kind, x, y, z}], game.effects = {tea, bento} (seconds left: no stamina loss / no sprint; the caller moves the player), game.shield, game.ring = the ringing alarm clock
 // game.battery = seconds of light left, game.batteries = [{x, y, z, floor}]. They stand on nav.spots.
 // alwaysScare: the vision in the theatre comes every time (for trying it out)
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
 export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, alwaysScare = false, rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, spare:0, spareWait:0, piano:null, scare:null, battery:GAME.BATTERY_S, batteries:[], respawn:[],
+  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, spare:0, spareWait:0, piano:null, scare:null, mystery:[], effects:{tea:0, bento:0}, shield:false, ring:null, battery:GAME.BATTERY_S, batteries:[], respawn:[],
     items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
@@ -160,6 +168,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
 
   // walk along g.path; returns true when there is nothing left to walk (arrived, or stuck)
   function follow(g, speed, dt, climb){
+    if (g.fast > 0) speed *= GAME.SNACK_FAST;
     while (g.path.length && flat(g.pos, g.path[0]) < (g.path.length > 1 ? GAME.ARRIVE : 0.15)) g.path.shift();
     if (!g.path.length) return true;
     const a = dirTo(g.pos, g.path[0]), door = world.doorAhead?.(g.pos, a, GAME.DOOR_REACH) ?? null;
@@ -196,8 +205,8 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
 
   // a noise at pos: the nearest ghost that is not after the player (or frozen) goes to look, and searches there
   function noise(pos){
-    const free = game.ghosts.filter(g => ['patrol', 'search', 'check'].includes(g.state)); if (!free.length) return;
-    const g = free.reduce((a, b) => away(b.pos, pos) < away(a.pos, pos) ? b : a); setState(g, 'check'); g.lastSeen = copy(pos); g.lastDir = null; emit('heard', g);
+    const free = game.ghosts.filter(g => ['patrol', 'search', 'check'].includes(g.state)); if (!free.length) return false;
+    const g = free.reduce((a, b) => away(b.pos, pos) < away(a.pos, pos) ? b : a); setState(g, 'check'); g.lastSeen = copy(pos); g.lastDir = null; emit('heard', g); return true;
   }
 
   const think = {
@@ -261,7 +270,33 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
   };
 
   // is a place on some furniture still free? Nothing shares a place with something else.
-  const vacant = s => [...game.items.filter(i => !i.found).map(i => i.spot), ...game.batteries].every(o => dist3(o, s) >= GAME.SPOT_GAP);
+  const vacant = s => [...game.items.map(i => i.spot), ...game.batteries, ...game.mystery].every(o => dist3(o, s) >= GAME.SPOT_GAP);
+  // one mystery item of each kind at a random free place, well apart
+  function placeMystery(){
+    for (const kind of MYSTERY){
+      const ok = nav.spots.filter(vacant), room = s => Math.min(Infinity, ...game.mystery.map(m => away(m, s))), good = ok.filter(s => room(s) >= GAME.MYSTERY_GAP), list = good.length ? good : ok;
+      if (list.length) game.mystery.push({...list[Math.floor(rng()*list.length)], id:'mystery-' + kind, kind});
+    }
+  }
+  const nearestGhost = (pl, list) => list.reduce((a, b) => !a || away(b.pos, pl) < away(a.pos, pl) ? b : a, null);
+  // used at once, for better or worse
+  function use(m, pl){
+    game.mystery = game.mystery.filter(o => o !== m); let g = null;
+    if (m.kind === 'tea') game.effects.tea = GAME.TEA_S;
+    if (m.kind === 'bento') game.effects.bento = GAME.BENTO_S;
+    if (m.kind === 'charm') game.shield = true;
+    if (m.kind === 'green'){ const awake = game.ghosts.filter(o => o.state !== 'frozen'); g = nearestGhost(pl, awake.length ? awake : game.ghosts); if (g){ setState(g, 'frozen', GAME.SNACK_FREEZE_S); g.visible = false; } }
+    if (m.kind === 'yellow'){ g = nearestGhost(pl, game.ghosts); if (g) g.fast = GAME.SNACK_FAST_S; }
+    if (m.kind === 'clock') game.ring = {x:m.x, y:m.y, z:m.z, rot:m.rot, t:GAME.CLOCK_RING_S, heard:false};
+    emit('mystery', g, {kind:m.kind});
+  }
+  function effects(dt){
+    for (const k in game.effects) game.effects[k] = Math.max(0, game.effects[k] - dt);
+    for (const g of game.ghosts) g.fast = Math.max(0, (g.fast ?? 0) - dt);
+    if (game.ring){ if (!game.ring.heard) game.ring.heard = noise({...game.ring, y:floorUnder(game.ring)}); if ((game.ring.t -= dt) <= 0){ game.ring = null; emit('ringoff'); } }
+  }
+  // the floor below something on a table: the height of the nearest waypoint under it
+  const floorUnder = p => nav.nodes.reduce((a, n) => n.y <= p.y + 0.1 && (!a || dist3(n, p) < dist3(a, p)) ? n : a, null)?.y ?? p.y;
   // a new battery: on one of the floors that have the fewest, far from the player and out of their sight
   let made = 0;
   function placeBattery(pl){
@@ -297,6 +332,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     };
     for (const it of game.items) if (!it.found) look('item', it.id, it.spot, false);
     for (const b of game.batteries) look('battery', b.id, b, full);
+    for (const m of game.mystery) look('mystery', m.id, m, false);
     return best;
   }
   game.target = target;
@@ -304,6 +340,8 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     const at = target(pl); if (!at || at.id !== pl.pick || at.full) return;                 // checked again here: the client only says what it wants
     if (at.kind === 'battery'){
       game.batteries = game.batteries.filter(b => b.id !== at.id); game.battery = Math.min(GAME.BATTERY_S, game.battery + GAME.BATTERY_ADD_S); game.respawn.push(GAME.BATTERY_RESPAWN_S); emit('battery', null, {left:game.battery});
+    } else if (at.kind === 'mystery'){
+      use(game.mystery.find(m => m.id === at.id), pl);
     } else {
       game.items.find(i => i.id === at.id).found = true; emit('item', null, {id:at.id});
       if (game.items.every(i => i.found)) emit('allfound');
@@ -351,6 +389,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     if (ok.length) return apart(ok, null);
     return (far.length ? far : nav.nodes).reduce((a, b) => flat(b, pl) > flat(a, pl) ? b : a);
   }
+  if (nav.spots?.length) placeMystery();
   if (nav.spots?.length) for (let i = 0; i < GAME.BATTERY_COUNT; i++) if (!placeBattery(player)) game.respawn.push(1);
   function tick(dt, pl){
     power(dt, pl); pl.light = (pl.light && game.battery > 0) || game.spare > 0;
@@ -362,7 +401,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     vel = {x:(pl.x - prev.x)/dt, z:(pl.z - prev.z)/dt}; prev = copy(pl);
     if (game.immune > 0 && (game.immune -= dt) <= 0){ game.immune = 0; emit('vulnerable'); }
     goals(pl); if (game.status !== 'playing') return;
-    restrooms(pl); piano(dt, pl); theatre(dt, pl);
+    restrooms(pl); piano(dt, pl); theatre(dt, pl); effects(dt);
     const bush = world.bushAt(pl.x, pl.y, pl.z);
     if (bush !== game.bush){ game.bush = bush; for (const g of game.ghosts) g.sawBush = bush !== null && g.visible; }   // seen going in: this bush won't help
     for (const g of game.ghosts){
@@ -372,8 +411,9 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
       if (g.state === 'frozen' || game.immune > 0 || (bush !== null && !g.sawBush) || !world.inArea(pl.x, pl.y, pl.z)) continue;
       if (flat(g.pos, pl) <= GAME.CATCH_DIST && Math.abs(g.pos.y - pl.y) <= GAME.CATCH_DY
         && world.sees({x:g.pos.x, y:g.pos.y + GAME.EYE_GHOST, z:g.pos.z}, {x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z})){
-        game.lives--; game.immune = GAME.FREEZE_S + GAME.IMMUNE_AFTER_FREEZE_S; g.visible = false;
-        setState(g, 'frozen', GAME.FREEZE_S); emit('caught', g, {lives:game.lives});
+        game.immune = GAME.FREEZE_S + GAME.IMMUNE_AFTER_FREEZE_S; g.visible = false; setState(g, 'frozen', GAME.FREEZE_S);
+        if (game.shield){ game.shield = false; emit('blocked', g); continue; }                 // the lucky charm
+        game.lives--; emit('caught', g, {lives:game.lives});
         if (game.lives <= 0){ game.status = 'over'; emit('over'); return; }
       }
     }

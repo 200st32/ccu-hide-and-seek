@@ -94,8 +94,17 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 @keyframes shake{from{margin-left:-7px}to{margin-left:7px}}
 #sub{left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));max-width:92vw;text-align:center;font-size:26px;font-weight:800;line-height:1.25;opacity:0;transition:opacity .2s;-webkit-text-stroke:5px #000;paint-order:stroke fill}
 #sub small{font-size:16px;-webkit-text-stroke-width:4px}
+.touch #sub{width:max-content;font-size:20px}
+.touch #sub small{font-size:14px}
+@media(orientation:portrait){body.touch #toast{top:21%}.touch #sub{bottom:auto;top:34%}.touch #doorBtn{bottom:calc(150px + env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){#clock.soon,#toast.alarm{animation:none}}
 #lives .lost{color:#fff;opacity:.3}
+#lives b{display:inline-block;margin-left:6px;padding:3px 5px;border-radius:5px;border:2px solid #ffd76a;background:#b3121d;color:#ffe9a8;font-size:15px;line-height:1;letter-spacing:0;vertical-align:4px}
+#fx{top:142px;left:50%;transform:translateX(-50%);display:flex;gap:6px;font-size:13px;font-weight:800;text-shadow:none;white-space:nowrap}
+#fx span{padding:3px 10px;border-radius:999px;background:rgba(127,224,138,.92);color:#12301d}
+#fx .bad{background:rgba(214,64,48,.94);color:#fff}
+#stam.free i{background:#8ff0c0}
+#stam.none i{background:#8a8f94}
 #toast{top:24%;left:50%;transform:translateX(-50%);max-width:90vw;text-align:center;font-size:22px;font-weight:800;background:rgba(18,22,28,.72);padding:12px 22px;border-radius:14px;opacity:0;transition:opacity .25s;text-shadow:none}
 #toast small{font-size:15px;font-weight:500}
 #items{right:calc(14px + env(safe-area-inset-right));bottom:34px;margin:0;padding:10px 14px;list-style:none;display:none;background:rgba(20,30,25,.6);border-radius:10px;text-shadow:none;font-size:14px;font-weight:800;line-height:1.3}
@@ -126,7 +135,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 #over #quit{background:#eef1ec;color:#1d2a1f}
 #start #goGhost{background:#2b2f45;margin-top:10px}
 #gdbg{position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(200px + env(safe-area-inset-top));z-index:4;background:rgba(0,0,0,.7);color:#ffd7f8;font:12px/1.45 ui-monospace,Consolas,monospace;padding:6px 10px;border-radius:6px;white-space:pre;display:none;pointer-events:none;margin:0}
-@media(max-width:600px),(max-height:500px){#lives{top:calc(56px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:22px}#batt{top:calc(112px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none}#batt b{display:none}#clock{top:calc(82px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:20px}@keyframes beat{50%{opacity:.5}}#toast{font-size:17px}}
+@media(max-width:600px),(max-height:500px){#lives{top:calc(56px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:22px}#batt{top:calc(112px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none}#batt b{display:none}#fx{top:calc(134px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:12px}#clock{top:calc(82px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));transform:none;font-size:20px}@keyframes beat{50%{opacity:.5}}#toast{font-size:17px}}
 </style>
 <script>
 // Pick the three.js build before any module loads: ?gpu -> WebGPURenderer build (falls back to WebGL2 by itself).
@@ -162,6 +171,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 <div class="hud" id="lives" role="img"></div>
 <div class="hud" id="clock" role="timer"></div>
 <div class="hud" id="batt" aria-label="Flashlight battery 手電筒電量"><b>電池 Battery</b><span><i></i></span><em></em></div>
+<div class="hud" id="fx" role="status"></div>
 <ul class="hud" id="items" aria-label="Items 物品"></ul>
 <div class="hud" id="toast" role="status"></div>
 <div class="hud" id="sub" role="status"></div>
@@ -173,7 +183,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { GAME, PIANO_TUNES, createGame, findPath, offCentre } from './ghost-game.js';
+import { GAME, PIANO_TUNES, MYSTERY, createGame, findPath, offCentre } from './ghost-game.js';
 import * as snd from './ghost-sound.js';
 import * as voice from './ghost-voice.js';
 import { dress, randomLook, clipping } from './student.js';
@@ -2522,7 +2532,8 @@ function useUI(){
   if (D && T){ if (T.full || offDoor(D) < T.angle) T = null; else D = null; }
   const k = T ? T.id + T.full : D ? 'door' + DOORS.indexOf(D) + D.target : ''; if (k === doorBtn.dataset.k) return;
   doorBtn.dataset.k = k; doorNear = D; pickNear = T; doorBtn.style.display = k ? 'block' : 'none'; doorBtn.classList.toggle('full', !!T?.full);
-  if (T){ const it = ITEMS.find(i => i.id === T.id) ?? {zh:'電池', en:'Battery'}; doorBtn.innerHTML = T.full ? '電量已滿 Full' : `<kbd>E</kbd> 撿起 ${it.zh} Pick up ${it.en}`; }
+  if (T?.kind === 'mystery') doorBtn.innerHTML = '<kbd>E</kbd> 撿起 ? Pick up';
+  else if (T){ const it = ITEMS.find(i => i.id === T.id) ?? {zh:'電池', en:'Battery'}; doorBtn.innerHTML = T.full ? '電量已滿 Full' : `<kbd>E</kbd> 撿起 ${it.zh} Pick up ${it.en}`; }
   else if (D) doorBtn.innerHTML = D.target ? '<kbd>E</kbd> 關門 Close door' : '<kbd>E</kbd> 開門 Open door';
 }
 function hideUse(){ doorNear = pickNear = pickNow = null; doorBtn.dataset.k = ''; doorBtn.style.display = 'none'; }
@@ -2740,8 +2751,9 @@ function move(dt){
   const shift = !!(keys.ShiftLeft || keys.ShiftRight);
   if (player.kneel && !autoInput && ((shift && !player.shiftWas) || (keys.Space && !player.spaceWas))){ setKneel(false); player.spaceWas = !!keys.Space; }
   player.shiftWas = shift; player.kneelT += ((player.kneel ? 1 : 0) - player.kneelT)*Math.min(1, dt*GAME.KNEEL_BLEND);
-  const sprint = wantSprint && !player.kneel && player.stamina > 0.02;
-  player.stamina = Math.max(0, Math.min(1, player.stamina + (sprint ? -0.28 : 0.18) * dt));
+  const tea = ghostGame?.effects?.tea > 0, sick = ghostGame?.effects?.bento > 0;                   // mystery items: no stamina loss / no sprint
+  const sprint = wantSprint && !player.kneel && !sick && (tea || player.stamina > 0.02);
+  player.stamina = Math.max(0, Math.min(1, player.stamina + (sprint ? (tea ? 0 : -0.28) : 0.18) * dt));
   const target = moving ? (player.kneel ? GAME.KNEEL_SPEED : sprint ? SPRINT : WALK) * Math.min(1, il) : 0;
   player.speed += (target - player.speed) * Math.min(1, dt*10);
   if (moving){ const want = Math.atan2(mx, mz); let d = want - player.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); player.heading += d * Math.min(1, dt*12); }
@@ -2918,7 +2930,7 @@ const ghostWorld = {
 // ---------- free places on furniture (tables, counters, shelves, benches) where batteries can stand ----------
 // Every furniture top at hand height inside the building is sampled; a place counts if nothing stands on it and the player can walk up to
 // it, see it and pick it up from there. {x, y, z, floor, rot (its front faces the player), stand (where the player can stand)}
-const SPOT = {h:[0.4, 1.45], edge:0.16, foot:0.15, clear:0.32, step:0.5, perZone:10, apart:0.9, items:0.9};   // m: height range, distance to the edge, radius and height kept free, sampling; at most perZone in one room, this far apart, and away from every quest item place
+const SPOT = {h:[0.4, 1.02], edge:0.16, foot:0.15, clear:0.32, step:0.5, perZone:10, apart:0.9, items:0.9};   // m: height range, distance to the edge, radius and height kept free, sampling; at most perZone in one room, this far apart, and away from every quest item place
 function* laySpots(nodes){
   const cell = new Map(), key = (x, z) => Math.floor(x) + ',' + Math.floor(z), out = [], count = {};
   for (const list of Object.values(PROPS)) for (const [x, y, z, sx, sy, sz, , r, , tilt] of list){ const d = tilt ? sz + sy : sz, a = Math.hypot(sx, d)/2, q = {x, z, y0:y - (tilt ? sz/2 : 0), y1:y + sy, sx:sx/2, sz:d/2, c:Math.cos(r), s:Math.sin(r)};
@@ -3210,12 +3222,19 @@ function toast(html, s = 2.5, cls = ''){ if (toastEl.className.includes('alarm')
   toastEl.className = 'hud ' + cls; toastEl.innerHTML = html; toastEl.style.opacity = 1; toastT = s; }
 const subEl = document.getElementById('sub'), SUB_S = 3.5; let subT = 0;      // subtitle of the scream
 function subtitle(html){ subEl.innerHTML = html; subEl.style.opacity = 1; subT = SUB_S; }
-function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i) => `<span class="${i < ghostGame.lives ? '' : 'lost'}">♥</span>`).join(''); livesEl.setAttribute('aria-label', `${ghostGame.lives} lives`); }
+function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i) => `<span class="${i < ghostGame.lives ? '' : 'lost'}">♥</span>`).join('') + (ghostGame.shield ? '<b>符</b>' : ''); livesEl.setAttribute('aria-label', `${ghostGame.lives} lives${ghostGame.shield ? ' and a lucky charm' : ''}`); }
 const ghostPlayer = () => Q.has('bench') ? {x:-120, y:0, z:-70, light:false} : {x:player.pos.x, y:player.pos.y, z:player.pos.z, light:flash.on, kneel:player.kneel, sex:charSex, look:viewHeading(), view:viewRay(), pick:pickNow, spark:sparkNow};   // ?ghost&bench: nobody to catch
 const clockEl = document.getElementById('clock'), CLOCK_SOON = 30;       // the last seconds are red
 function drawClock(){
   const s = Math.ceil(ghostGame.timeLeft), n = ghostGame.ghosts.length, txt = s > 0 ? clockText(s) : `鬼 Ghosts × ${n}`;
   if (clockEl.textContent !== txt){ clockEl.textContent = txt; clockEl.className = 'hud ' + (s <= 0 ? 'full' : s <= CLOCK_SOON ? 'soon' : ''); }
+}
+// what the mystery items are doing right now
+const fxEl = document.getElementById('fx'), stamEl = document.getElementById('stam'); let fxTxt = null;
+function drawEffects(){
+  const E = ghostGame.effects, fast = Math.max(0, ...ghostGame.ghosts.map(g => g.fast ?? 0)), s = v => Math.ceil(v) + ' s';
+  const txt = (E.tea > 0 ? `<span>體力無限 No tiring ${s(E.tea)}</span>` : '') + (E.bento > 0 ? `<span class="bad">不能衝刺 No sprint ${s(E.bento)}</span>` : '') + (fast > 0 ? `<span class="bad">鬼變快 Fast ghost ${s(fast)}</span>` : '') + (ghostGame.ring ? `<span class="bad">鬧鐘 Alarm ${s(ghostGame.ring.t)}</span>` : '');
+  if (txt !== fxTxt){ fxTxt = txt; fxEl.innerHTML = txt; stamEl.className = 'hud ' + (E.bento > 0 ? 'none' : E.tea > 0 ? 'free' : ''); }
 }
 const battEl = document.getElementById('batt'); let battTxt = '';
 function drawBattery(){
@@ -3245,7 +3264,7 @@ async function beginGhost(){
   const b = document.getElementById('goGhost'); if (b) b.textContent = '準備中… Loading';
   renderer.setAnimationLoop(null); await new Promise(r => setTimeout(r, 60));   // let the label appear
   try {
-    getNav(); setNight(); ghostObjs = [makeGhost()]; vision ??= makeVision(); ITEMS.forEach((it, i) => { itemObjs[i] ??= makeItem(it.id); }); batteryObjs[0] ??= makeBattery();
+    getNav(); setNight(); ghostObjs = [makeGhost()]; vision ??= makeVision(); MYSTERY.forEach(k => { mysteryObjs[k] ??= makeMystery(k); }); ITEMS.forEach((it, i) => { itemObjs[i] ??= makeItem(it.id); }); batteryObjs[0] ??= makeBattery();
     if (!Q.has('gpu')){ renderer.setRenderTarget(composer?.renderTarget1 ?? null); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); }
   } catch (e){ console.warn('shaders will be built on the way', e); renderer.setRenderTarget(null); }
   ghostReady = true; startGhost(); clock.getDelta(); lastReal = performance.now(); renderer.setAnimationLoop(loop);
@@ -3275,6 +3294,8 @@ function updateGhost(dt){
     if (e.type === 'batterylow') toast('手電筒快沒電了！<br><small>Flashlight battery low. Yellow batteries stand on tables and shelves</small>', 2.5);
     if (e.type === 'batteryempty'){ setFlash(false); snd.sound('click'); toast('手電筒沒電了！按 F 還能閃 2 秒微光<br><small>Flashlight empty. F still gives 2 s of weak light</small>', 3.5); }
     if (e.type === 'caught') snd.sound('caught');
+    if (e.type === 'mystery'){ const [zh, en, good] = MYSTERY_TEXT[e.kind]; snd.sound('item'); snd.sound(good ? 'good' : 'bad'); drawLives(); toast(`${zh}<br><small>${en}</small>`, 4); }
+    if (e.type === 'blocked'){ snd.sound('blocked'); drawLives(); toast('平安符救了你一次！快逃！<br><small>The lucky charm saved you! Get away!</small>', 3.5); }
     if (e.type === 'spotted'){ const g = ghostGame.ghosts[e.ghost].pos; snd.sound('scream', soundPlace(g.x, g.y, g.z)); }
     if (e.type === 'spotted') toast('<b>！</b> 鬼看到你了！快跑！<br><small>It sees you! Run!</small>', 1.5);
     else if (e.type === 'lost') toast('鬼跟丟了，正在找你<br><small>It lost you and is searching</small>', 2);
@@ -3285,7 +3306,7 @@ function updateGhost(dt){
     else if (e.type === 'notyet') toast(`還差 ${e.missing} 樣東西，不能走！<br><small>${e.missing} ${e.missing === 1 ? 'item' : 'items'} still missing. You can't leave yet.</small>`, 3);
     else if (e.type === 'over' || e.type === 'won'){ drawLives(); drawList(); endGhost(e.type === 'won'); }
   }
-  drawClock(); drawBattery();
+  drawClock(); drawBattery(); drawEffects();
   hurtEl.style.opacity = ghostGame.immune > 0 ? 0.25 + 0.75*Math.max(0, (ghostGame.immune - GAME.IMMUNE_AFTER_FREEZE_S)/GAME.FREEZE_S) : 0;
   const t = performance.now()/1000, near = Math.min(...ghostGame.ghosts.map(g => Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) + Math.max(0, Math.abs(g.pos.y - player.pos.y) - 1)*3));
   while (ghostObjs.length < ghostGame.ghosts.length) ghostObjs.push(makeGhost());
@@ -3296,7 +3317,7 @@ function updateGhost(dt){
     animateGhost(o, g, dt, t);
   });
   updateNight(dt, t, near); updateVision(t); if (running) ghostRhythm(dt, near, ghostGame.ghosts.some(g => g.state === 'chase' || g.state === 'scream'));
-  animateItems(dt, performance.now()/1000); animatePiano(dt);
+  animateItems(dt, performance.now()/1000); animatePiano(dt); animateMystery(performance.now()/1000);
   if (GHOST_DEBUG) drawGhostDebug();
 }
 
@@ -3390,6 +3411,58 @@ function animatePiano(dt){
   else if (!now) pianoAt = 0;
   for (const k of p.keys) if (k && (k.held > 0 || k.press > 0)){ if (!now) k.held = 0; k.held -= dt; k.press = Math.max(0, Math.min(1, k.press + (k.held > 0 ? dt*18 : -dt*9))); p.place(k); }
 }
+// ---------- mystery items: used as soon as they are picked up. The tells: flies over the bad bento, a ticking clock, the colour of the snack bag ----------
+const MYSTERY_TEXT = {                                                   // message, English, good?
+  tea:['珍珠奶茶！10 秒內衝刺不耗體力', 'Bubble tea! Sprint for 10 s without getting tired', true], charm:['平安符！可以擋下一次被抓', 'Lucky charm! It blocks the next catch', true], green:['綠色餅乾！最近的鬼定住 5 秒', 'Green snack! The nearest ghost is frozen for 5 s', true],
+  bento:['過期便當…肚子好痛，10 秒不能衝刺', 'Expired bento… your stomach hurts, no sprint for 10 s', false], clock:['鬧鐘響了！最近的鬼過來了！', 'The alarm clock rings! The nearest ghost is coming!', false], yellow:['黃色餅乾！最近的鬼變快了 10 秒', 'Yellow snack! The nearest ghost is faster for 10 s', false]};
+const mysteryObjs = {}, FLIES = 7;
+function makeMystery(kind){
+  const g = new THREE.Group(), FONT = '"Noto Sans TC",sans-serif', C = (a, b, h, n = 24) => new THREE.CylinderGeometry(a, b, h, n), B = (a, b, c) => new THREE.BoxGeometry(a, b, c), add = (geo, m, x = 0, y = 0, z = 0, r = [0, 0, 0]) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(...r); g.add(o); return o; };
+  const pic = (w, h, draw, o = {}) => mat(0xffffff, {map:label(w, h, draw), roughness:.5, ...o}); let live = null;
+  if (kind === 'tea'){                                                   // 14 cm cup of milk tea with pearls at the bottom, sealed lid, fat straw
+    const r = y => 0.034 + 0.011*y/0.13; add(C(0.045, 0.034, 0.13), mat(0xc79a6c, {roughness:.25}), 0, 0.065); add(C(0.047, 0.047, 0.006), mat(0xf3ece0, {roughness:.3}), 0, 0.133); add(C(0.0445, 0.0445, 0.001), mat(0xe58fa8, {roughness:.4}), 0, 0.1366);
+    const black = mat(0x1a0d08, {roughness:.2}), ball = new THREE.SphereGeometry(0.0065, 8, 6); for (let k = 0; k < 62; k++){ const y = 0.007 + 0.03*hash(k + 0.2)**1.4, a = k*2.399; add(ball, black, r(y)*0.9*Math.cos(a), y, r(y)*0.9*Math.sin(a)); }
+    add(C(0.0062, 0.0062, 0.12, 12), mat(0xd6365f, {roughness:.35}), 0.012, 0.165, 0, [0, 0, -0.16]);
+    add(new THREE.CylinderGeometry(0.0442, 0.0402, 0.046, 24, 1, true, -1.1, 2.2), pic(256, 128, (c, w, h) => { c.fillStyle = '#fff7ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#7a4a28'; c.font = '800 50px ' + FONT; c.textAlign = 'center'; c.fillText('珍珠奶茶', w/2, 62); c.font = '700 26px ' + FONT; c.fillText('Bubble Tea', w/2, 102); }), 0, 0.086);
+  } else if (kind === 'charm'){                                          // cloth pouch 7 × 10 cm, lying flat, white cord with a knot
+    const s = new THREE.Shape([[-0.035, 0], [0.035, 0], [0.035, 0.078], [0.021, 0.1], [-0.021, 0.1], [-0.035, 0.078]].map(p => new THREE.Vector2(...p))), body = new THREE.ExtrudeGeometry(s, {depth:0.007, bevelEnabled:true, bevelSize:0.002, bevelThickness:0.002, bevelSegments:2}); body.rotateX(-Math.PI/2).translate(0, 0.002, 0.05);
+    add(body, mat(0xb3121d, {roughness:.75}));
+    add(new THREE.PlaneGeometry(0.05, 0.074).rotateX(-Math.PI/2), pic(200, 296, (c, w, h) => { c.fillStyle = '#b3121d'; c.fillRect(0, 0, w, h); c.strokeStyle = '#e8c04a'; c.lineWidth = 9; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = '#ffe08a'; c.font = '800 78px ' + FONT; c.textAlign = 'center'; ['平', '安', '符'].forEach((t, i) => c.fillText(t, w/2, 92 + i*84)); }), 0, 0.0116, 0.01);
+    const cord = mat(0xf5efe0, {roughness:.8}), loop = new THREE.CatmullRomCurve3([[0, -0.042], [0.014, -0.06], [0.02, -0.085], [0, -0.1], [-0.02, -0.085], [-0.014, -0.06]].map(([x, z]) => new THREE.Vector3(x, 0, z)), true); add(new THREE.TubeGeometry(loop, 40, 0.0022, 6, true), cord, 0, 0.003); add(new THREE.SphereGeometry(0.006, 10, 8), cord, 0, 0.011, -0.036); for (const x of [-0.007, 0.007]) add(C(0.002, 0.002, 0.035, 6), cord, x, 0.0118, -0.018, [Math.PI/2, 0, x*20]);
+  } else if (kind === 'green' || kind === 'yellow'){                     // the same bag of biscuits in two colours, standing
+    const [main, deep] = kind === 'green' ? ['#3fae4e', '#1d6b2c'] : ['#f2c21b', '#a87900'], W = 0.14, HH = 0.19, q = new THREE.PlaneGeometry(W, HH, 12, 16), p = q.attributes.position;
+    for (let i = 0; i < p.count; i++){ const x = p.getX(i)/(W/2), y = p.getY(i)/(HH/2); p.setZ(i, 0.027*Math.sqrt(Math.max(0, 1 - x**4))*Math.sqrt(Math.max(0, 1 - Math.abs(y)**5))*(y < 0 ? 1.12 : 1) + 0.0012); p.setX(i, p.getX(i)*(1 - 0.035*(1 - y*y))); } q.computeVertexNormals();
+    const skin = pic(420, 570, (c, w, h) => { c.fillStyle = main; c.fillRect(0, 0, w, h); c.fillStyle = deep; c.fillRect(0, 0, w, 34); c.fillRect(0, h - 34, w, 34); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(w/2, 170, 165, 84, -0.08, 0, TAU); c.fill(); c.fillStyle = deep; c.font = '800 100px ' + FONT; c.textAlign = 'center'; c.fillText('餅乾', w/2, 200); c.font = '800 34px ' + FONT; c.fillText('Biscuits', w/2, 236);
+      for (const [x, y, r] of [[150, 390, 82], [275, 420, 88]]){ c.fillStyle = '#8a5521'; c.beginPath(); c.arc(x, y + 6, r, 0, TAU); c.fill(); c.fillStyle = '#d99a4e'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); c.fillStyle = '#4a260f'; for (let k = 0; k < 9; k++){ c.beginPath(); c.arc(x + r*0.7*Math.cos(k*2.4)*Math.sqrt(k/9), y + r*0.7*Math.sin(k*2.4)*Math.sqrt(k/9), 9, 0, TAU); c.fill(); } } }, {roughness:.32, side:THREE.DoubleSide});
+    const both = mergeGeometries([q, q.clone().rotateY(Math.PI)]); add(both, skin, 0, HH/2 + 0.001);
+  } else if (kind === 'bento'){                                          // 20 × 14 cm paper box, open: grey rice, dark meat, mould … and flies
+    const paper = mat(0xb98b57), rice = mat(0xc9c7a8), meat = mat(0x5a3a24), leaf = mat(0x5d6b2f), egg = mat(0xb59a3a), mould = mat(0x6f8f74);
+    add(B(0.2, 0.004, 0.14), paper, 0, 0.002); for (const z of [-0.069, 0.069]) add(B(0.2, 0.042, 0.003), paper, 0, 0.023, z); for (const x of [-0.099, 0.099, 0.012]) add(B(0.003, 0.042, 0.138), paper, x, 0.023);
+    add(B(0.106, 0.026, 0.134), rice, -0.043, 0.017); add(B(0.082, 0.018, 0.07), leaf, 0.055, 0.013, 0.033); add(B(0.08, 0.03, 0.055), meat, 0.055, 0.02, -0.035, [0.08, 0.2, 0.05]); add(C(0.024, 0.024, 0.012), egg, 0.055, 0.03, 0.035); add(B(0.09, 0.008, 0.045), meat, -0.043, 0.035, -0.02, [0, 0.35, 0]);
+    for (let k = 0; k < 13; k++) add(new THREE.SphereGeometry(0.005 + 0.006*hash(k), 8, 6).scale(1, 0.4, 1), mould, -0.043 + (hash(k + 0.4) - 0.5)*0.09, 0.031, (hash(k + 0.8) - 0.5)*0.115);
+  } else {                                                               // 12 cm twin-bell alarm clock; the second hand really ticks
+    const red = mat(0xc7352b, {roughness:.3}), steel = mat(0xd0d3d6, {roughness:.25, metalness:.7});
+    add(C(0.052, 0.052, 0.04, 36), red, 0, 0.064, 0, [Math.PI/2, 0, 0]); add(new THREE.TorusGeometry(0.05, 0.004, 8, 36), steel, 0, 0.064, 0.02); for (const s of [-1, 1]){ add(C(0.004, 0.006, 0.03, 10), steel, s*0.032, 0.012, 0, [0, 0, s*0.5]); add(new THREE.SphereGeometry(0.021, 18, 10, 0, TAU, 0, Math.PI/2), steel, s*0.03, 0.116, 0, [0, 0, -s*0.5]); }
+    add(C(0.003, 0.003, 0.028, 8), steel, 0, 0.126); add(B(0.018, 0.007, 0.007), steel, 0, 0.139);
+    add(new THREE.CircleGeometry(0.047, 36), pic(256, 256, (c, w) => { c.fillStyle = '#fbf8ee'; c.fillRect(0, 0, w, w); c.fillStyle = '#1b1b1b'; c.font = '800 30px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle'; for (let k = 1; k <= 12; k++) c.fillText(k, w/2 + 98*Math.sin(k*TAU/12), w/2 - 98*Math.cos(k*TAU/12)); }), 0, 0.064, 0.0205);
+    const dark = mat(0x1b1b1b); add(B(0.005, 0.026, 0.001).translate(0, 0.011, 0), dark, 0, 0.064, 0.0215, [0, 0, 0.6]); add(B(0.0035, 0.037, 0.001).translate(0, 0.016, 0), dark, 0, 0.064, 0.022, [0, 0, -2.1]);
+    live = new THREE.Mesh(B(0.0018, 0.044, 0.001).translate(0, 0.014, 0), red); live.position.set(0, 0.064, 0.0228);
+  }
+  joinParts(g); if (live) g.add(live);
+  if (kind === 'bento'){ live = new THREE.InstancedMesh(new THREE.SphereGeometry(0.0062, 6, 5).scale(1, 0.8, 1.5), mat(0x0a0a0c, {roughness:.4}), FLIES); live.frustumCulled = false; g.add(live); }
+  g.userData.live = live; g.visible = false; scene.add(g); return g;
+}
+let tickN = 0, ringN = 0;
+function animateMystery(t){
+  const far = p => Math.abs(p.y - camera.position.y) > 7 || Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > PROP_FAR, R = ghostGame.ring;
+  for (const k of MYSTERY){
+    const m = ghostGame.mystery.find(m => m.kind === k) ?? (k === 'clock' ? R : null), o = mysteryObjs[k] ??= makeMystery(k); o.visible = !!m && !far(m); if (!m) continue;
+    const ringing = k === 'clock' && m === R; o.position.set(m.x + (ringing ? 0.004*Math.sin(t*190) : 0), m.y, m.z); o.rotation.set(0, m.rot, ringing ? 0.06*Math.sin(t*150) : 0);
+    if (k === 'clock'){ const n = Math.floor(t); o.userData.live.rotation.z = -n*TAU/60; if (running && !ringing && n !== tickN && Math.abs(m.y - player.pos.y) < 2 && Math.hypot(m.x - player.pos.x, m.z - player.pos.z) < GAME.CLOCK_TICK_DIST) snd.sound('tick', soundPlace(m.x, m.y, m.z), n); tickN = n; }
+    if (k === 'bento' && o.visible){ const M = new THREE.Matrix4(); for (let i = 0; i < FLIES; i++){ const a = t*(2.1 + i*0.43) + i*2.4, r = 0.05 + 0.05*Math.sin(t*1.7 + i*1.9)**2, sit = Math.sin(t*0.5 + i*2.2) > 0.55; M.makeRotationY(-a); M.setPosition(sit ? 0.07*Math.cos(i*2.1) : r*Math.cos(a)*1.3, sit ? 0.043 : 0.1 + 0.045*Math.sin(t*3.3 + i*1.3), sit ? 0.045*Math.sin(i*2.1) : r*Math.sin(a)); o.userData.live.setMatrixAt(i, M); } o.userData.live.instanceMatrix.needsUpdate = true; }
+  }
+  if (R && running){ const n = Math.floor(t*2); if (n !== ringN) snd.sound('ring', soundPlace(R.x, R.y, R.z)); ringN = n; }
+}
 // batteries: big yellow lantern batteries on furniture. A faint glint nearby, a strong one in the beam, and a soft beep.
 const BATTERY_SCALE = 1.5, GLINT_FAINT = 0.16;                           // × real size; strength of the glint without the beam
 const batteryObjs = [], _v = new THREE.Vector3(), _w = new THREE.Vector3();
@@ -3443,11 +3516,12 @@ function drawGhostDebug(){
     const px = v => (v - MAP.x0)*MK, pz = v => (v - MAP.z0)*MK, hex = '#' + col.toString(16).padStart(6, '0');
     mg.fillStyle = hex + '66'; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); mg.arc(px(g.pos.x), pz(g.pos.z), range*MK, Math.PI/2 - g.heading - half, Math.PI/2 - g.heading + half); mg.closePath(); mg.fill();
     mg.strokeStyle = '#ff3df0'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(px(g.pos.x), pz(g.pos.z)); for (const p of g.path) mg.lineTo(px(p.x), pz(p.z)); mg.stroke();
-    if (!i){ mg.fillStyle = '#7fd4ff'; for (const b of ghostGame.batteries) mg.fillRect(px(b.x) - 4, pz(b.z) - 4, 8, 8); }
+    if (!i){ mg.fillStyle = '#7fd4ff'; for (const b of ghostGame.batteries) mg.fillRect(px(b.x) - 4, pz(b.z) - 4, 8, 8); mg.fillStyle = '#e08cff'; for (const m of ghostGame.mystery) mg.fillRect(px(m.x) - 4, pz(m.z) - 4, 8, 8); }
     mg.fillStyle = '#111'; mg.beginPath(); mg.arc(px(g.pos.x), pz(g.pos.z), 6, 0, TAU); mg.fill();
     lines.push(`ghost ${i + 1}: ${floorOf(g.pos.y) + 1}F ${placeName(g.pos.x, g.pos.y, g.pos.z)}\n  ${g.state}${g.timer > 0 ? ' ' + g.timer.toFixed(1) + ' s' : ''}\n  speed ${g.speed.toFixed(2)} m/s   distance ${Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z).toFixed(1)} m\n  sees you ${g.visible ? 'YES' : 'no'}   path points ${g.path.length}`);
   });
   lines.push(`you: ${floorOf(player.pos.y) + 1}F${player.kneel ? ', kneeling' : ''}, battery ${ghostGame.battery.toFixed(0)} s, batteries: ${ghostGame.batteries.map(b => b.floor + 1 + 'F').join(' ')}${ghostGame.bush !== null ? ', in a bush' : ''}${ghostGame.immune > 0 ? `, immune ${ghostGame.immune.toFixed(1)} s` : ''}`);
+  lines.push(`mystery: ${ghostGame.mystery.map(m => `${m.kind} ${m.floor + 1}F ${m.room.split(' ')[0]}`).join(', ') || 'all used'}`);
   gdbgEl.style.display = 'block'; gdbgEl.textContent = lines.join('\n');
 }
 
@@ -3680,6 +3754,14 @@ function runGhostTests(out){                       // rule tests on an empty fie
     }
     add(`walks to ${it.zh} @ ${s.at} from all 4 floors`, !bad, bad || `at most ${worst.toFixed(0)} s`);
   }
+  if (part('items')){                                                 // mystery items: they fit the free places, one of each, never where something else can be, all within reach
+    const box = new THREE.Box3(), big = []; for (const k of MYSTERY){ const o = makeMystery(k); if (k === 'bento') o.remove(o.userData.live); o.updateMatrixWorld(true); box.setFromObject(o); const r = Math.hypot(Math.max(-box.min.x, box.max.x), Math.max(-box.min.z, box.max.z)); if (r > SPOT.foot || box.max.y > SPOT.clear || Math.abs(box.min.y) > 0.004) big.push(`${k} r ${r.toFixed(3)} y ${box.min.y.toFixed(4)}..${box.max.y.toFixed(3)}`); o.removeFromParent(); }
+    add('mystery items: every model fits a free place and stands on it', !big.length, big.join(', '));
+    const bad = [], used = new Set(); for (let s = 1; s <= 30; s++){ const pl = {x:GHOST_START[0], y:GHOST_START[1], z:GHOST_START[2], light:true}, game = createGame({world:ghostWorld, nav, player:pl, items:ITEMS, rng:rngOf(s*1201)}), M = game.mystery;
+      if (M.length !== 6 || new Set(M.map(m => m.kind)).size !== 6) bad.push('not 6'); 
+      for (const m of M){ used.add(m.room); const near = o => Math.hypot(o.x - m.x, o.y - m.y, o.z - m.z); if ([...game.batteries, ...M.filter(o => o !== m)].some(o => near(o) < GAME.SPOT_GAP) || ITEMS.some(it => it.spots.some(o => near(o) < SPOT.items))) bad.push(m.kind + ' shares a place');
+        for (const kneel of [false, true]) if (game.target({...m.stand, kneel, look:Math.atan2(m.x - m.stand.x, m.z - m.stand.z)})?.id !== m.id) bad.push(`${m.kind} out of reach in ${m.room}`); } }
+    add('mystery items: 6 per game, never share a place, can be picked up standing and kneeling', !bad.length, bad.slice(0, 5).join(' | ') || `30 games, ${used.size} rooms used`); }
   if (part('items')){                                                 // the theatre: from every entrance the stage comes into view, back stage and corridor 1 don't count
     const T = ghostWorld.theatre, S = ghostWorld.stage, go = (x, y, z) => { const pl = {x:-20, y, z:-14, light:true, look:0}, game = createGame({world:ghostWorld, nav, player:pl, alwaysScare:true}), log = [...game.update(DT, pl)]; Object.assign(pl, {x, z, look:Math.atan2(S.x - x, S.z - z)}); for (let i = 0; i < 5; i++) log.push(...game.update(DT, pl)); return log.some(e => e.type === 'scare'); };
     const bad = [[-48.85, 0, -16.5], [-48.85, 0, -38], [-32, 4, -16.5], [-29.3, 8, -23.3]].filter(p => !go(...p)), out = [[-32, 4, -13.5], [-20, 8, -23], [-72, 1, -22.6]].filter(p => T(...p));
@@ -3766,7 +3848,7 @@ function testSpots(add, nav){
   scene.updateMatrixWorld(true); const mesh = [], own = new Set(); player.obj.traverse(o => own.add(o)); scene.traverse(o => { if (o.isMesh && !own.has(o) && o.visible !== null && !(o.isInstancedMesh && !PROP_GROUPS.some(G => G.im === o))) mesh.push(o); });
   const ray = new THREE.Raycaster(), hit = (a, b) => { const d = b.clone().sub(a); ray.far = d.length(); ray.set(a, d.normalize()); return ray.intersectObjects(mesh, false)[0]?.distance ?? Infinity; }, V = (x, y, z) => new THREE.Vector3(x, y, z), bad = [], rooms = new Set();
   for (const s of nav.spots){ rooms.add(s.room); const gaps = [[0, 0], [0.06, 0.06], [-0.06, 0.06], [0.06, -0.06], [-0.06, -0.06]].map(([a, b]) => hit(V(s.x + a, s.y + 0.03, s.z + b), V(s.x + a, s.y - 0.1, s.z + b)) - 0.03), r = 0.08;                          // one ray may fall into the gap between two planks
-    const cut = [0.05, 0.14].some(h => [[-r, -r, r, r], [-r, r, r, -r]].some(([a, b, c, d]) => hit(V(s.x + a, s.y + h, s.z + b), V(s.x + c, s.y + h, s.z + d)) < Infinity));
+    const cut = [0.05, 0.14, 0.28].some(h => [[-r, -r, r, r], [-r, r, r, -r]].some(([a, b, c, d]) => hit(V(s.x + a, s.y + h, s.z + b), V(s.x + c, s.y + h, s.z + d)) < Infinity));
     if (gaps.filter(g => Math.abs(g) > 0.008).length > 1 || cut) bad.push(`${s.room} ${[s.x, s.y, s.z].map(v => v.toFixed(2))} gap ${gaps.map(g => (g*1000).toFixed(0))} mm${cut ? ' cut' : ''}`); }
   const per = [0, 1, 2, 3].map(f => nav.spots.filter(s => s.floor === f).length);
   add('free places on furniture: each has a surface under it and nothing in the way', !bad.length && per.every(n => n >= 15), `${nav.spots.length} places (1F–4F: ${per.join(', ')}) in ${rooms.size} rooms${bad.length ? `, ${bad.length} bad: ` + bad.slice(0, 12).join(' | ') : ''}`);
@@ -3870,6 +3952,9 @@ async function runTests(){
     player.pos.set(0, 0, 0); player.onGround = true; yaw = 0; setKneelT(true); keys.KeyW = true; run(1); const sp = run(1); keys.ShiftLeft = true; run(0.1); const up1 = !player.kneel; keys.ShiftLeft = false;
     setKneelT(true); keys.Space = true; let top = 0; for (let i = 0; i < 40; i++){ move(1/60); top = Math.max(top, player.pos.y); } const up2 = !player.kneel; keys.Space = false; keys.KeyW = false; run(0.5);
     out.push(`${Math.abs(sp - GAME.KNEEL_SPEED) < 0.05 && up1 && up2 && top < 0.05 ? 'PASS' : 'FAIL'}  Kneeling: 2 m/s, Shift and Space stand up without a jump  → ${sp.toFixed(2)} m/s, height ${top.toFixed(2)} m`); }
+  if (part('routes')){                                                 // bubble tea and bad bento
+    const run = fx => { ghostGame = {effects:{tea:0, bento:0, ...fx}}; player.pos.set(0, 0, -11); player.onGround = true; player.stamina = 0.5; yaw = Math.PI/2; setKneelT(false); keys.KeyW = keys.ShiftLeft = true; for (let i = 0; i < 60; i++) move(1/60); const r = [player.speed, player.stamina]; keys.KeyW = keys.ShiftLeft = false; ghostGame = null; return r; };
+    const none = run({}), tea = run({tea:5}), sick = run({bento:5}); out.push(`${none[0] > 7 && none[1] < 0.3 && tea[0] > 7 && tea[1] === 0.5 && Math.abs(sick[0] - WALK) < 0.1 ? 'PASS' : 'FAIL'}  Mystery: bubble tea = sprint without stamina loss, bento = no sprint  → ${[none, tea, sick].map(r => r[0].toFixed(1) + ' m/s, stamina ' + r[1].toFixed(2)).join(' | ')}`); }
   const show = () => { const el = document.getElementById('testout'); el.textContent = out.join('\n') + `\n\ncolliders: ${cols.length}  triangles: ${TRIS}`; el.style.display = 'block'; console.log(el.textContent); };
   player.pos.set(...SPAWN);
   if (part('look')) testLook(out).catch(e => out.push('FAIL  Student: ' + e.message)).finally(show); else show();

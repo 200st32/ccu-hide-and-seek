@@ -165,6 +165,13 @@ The ghost and game rules stay separate from rendering, so they can move to the m
   Without the light it plays to the end (4 to 6 s). Ghosts don't react to it.
 - **Theatre:** the 35% is rolled at every entry until it has happened once. The light waits until the player looks at the stage (within 40°) from the audience side.
   The whole scene takes 4.3 s. Real ghosts don't react to it.
+- **Places for batteries and mystery items:** found automatically on furniture tops 0.4 to 1 m high, inside the building, where the player can stand next to them
+  and see them. Two things are never closer than 1.5 m. Mystery items are at least 15 m apart.
+- **Lucky charm:** the ghost still freezes 5 s and the player is immune as after a normal catch, only no life is lost. It is kept until used.
+- **Nearest ghost** = shortest straight distance, one floor counts as 16 m. The green snack picks one that isn't frozen already.
+- **Alarm clock:** rings where it lies; if every ghost is busy, the first one that is free within the 5 s comes. Its ticking is heard within 5 m.
+- Bubble tea and bento at the same time: no sprint wins.
+- `?ghostdebug` lists where the mystery items are.
 - **E button:** a battery that a full flashlight can't take never blocks a door button. Glass counts as a wall, furniture doesn't.
 - **Beam:** it tilts down further when the player looks down, so that it lights a table right in front of them. Near things get less light, so they don't turn plain white.
 - **Darkness:** no working lamp hangs near an item. Moonlight follows the player: it fades in under the open sky or the glass roof and out indoors (about 1 s).

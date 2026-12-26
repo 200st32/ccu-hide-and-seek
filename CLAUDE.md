@@ -129,7 +129,7 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Approximations to revisit with Kai: room sizes (from the drawing's scale), 2F under the entrance hall (solid now), 演藝廳 wings (narrower than the real 8 m),
   4F extent (north + west only), real club names. No door leaves yet (openings only).
 
-## Ghost mode (single player, steps 1–9 done) — rules + build steps in `docs/GAMEPLAY.md`
+## Ghost mode (single player, steps 1–15 done) — rules + build steps in `docs/GAMEPLAY.md`
 - `web/ghost-game.js`: rules + ghost AI, no Three.js/DOM (will move to the server). All numbers in its `GAME` block. It asks a `world` object
   (`inArea, sees, bushAt, move, walkable, doorAhead …`) about the building; `sac.html` builds that (`ghostWorld`) on top of the player's colliders.
 - `web/ghost-tests.js`: rule tests on an empty field; run by `?test` (also works in Node). `runGhostTests` in `sac.html` tests the real building.
@@ -143,6 +143,7 @@ the official floor map) + Kai's description. Standalone page (index.html links t
   Colliders have `wall` (nothing can be picked up through it: walls, doors, glass).
 - `web/ghost-voice.js`: restroom screams (`speechSynthesis`, `chooseVoice`), `?voicetest` page. `web/sounds/scream_f.mp3` / `scream_m.mp3` replace them if present (otherwise two harmless 404s in the console).
 - Piano (鋼琴社): `PIANO` in `sac.html` (model, 88 instanced keys, collider), melodies `PIANO_TUNES` and rules in `ghost-game.js`.
+- Mystery items: kinds `MYSTERY` and effects (`use`, `effects`) in `ghost-game.js`; models `makeMystery`, messages `MYSTERY_TEXT`, HUD line `#fx` in `sac.html`. `move()` reads `ghostGame.effects` (tea / bento).
 - Theatre vision: `game.scare` in the rules (not in `game.ghosts`), drawn by `updateVision` with a borrowed lamp light (`SCARE`); `?scare` = every time.
 - Noise: `noise(pos)` in the rules sends the nearest free ghost to look (state `check`).
 - `web/ghost-sound.js`: every sound made with Web Audio (no files). `soundPlace(x, y, z)` gives pan / volume / muffling.

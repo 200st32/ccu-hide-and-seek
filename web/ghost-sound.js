@@ -52,6 +52,12 @@ Object.assign(play, {
       for (const m of [1, 1.008]){ const o = ac.createOscillator(), l = ac.createOscillator(), lg = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(base*m, t); o.frequency.exponentialRampToValueAtTime(base*1.75*m, t + 0.14); o.frequency.setValueAtTime(base*1.75*m, t + 0.4); o.frequency.exponentialRampToValueAtTime(base*1.1*m, t + d);
         l.frequency.value = 9; lg.gain.value = base*0.05; l.connect(lg).connect(o.frequency); for (const x of [o, l]){ x.start(t); x.stop(t + d + 0.05); } o.connect(b); } }
     hiss(t, d, 'bandpass', f ? 3200 : 2100, 1, env(t, 0.2, 0.03, d*0.8)); },
+  // mystery items: a good one, a bad one, the alarm clock ticking and ringing, the charm breaking
+  good(){ const t = ac.currentTime; [523, 784, 1047, 1568].forEach((f, i) => tone('sine', f, f, t + i*0.07, 0.35, env(t + i*0.07, 0.2, 0.005, 0.4))); },
+  bad(){ const t = ac.currentTime; [311, 233, 165].forEach((f, i) => tone('sawtooth', f, f*0.94, t + i*0.13, 0.25, env(t + i*0.13, 0.16, 0.008, 0.3))); },
+  tick(place, k){ const t = ac.currentTime; hiss(t, 0.02, 'bandpass', k % 2 ? 2600 : 3400, 6, env(t, 0.5, 0.001, 0.03, place)); },
+  ring(place){ const t = ac.currentTime; for (let k = 0; k < 9; k++){ const s = t + k*0.055; tone('square', 2090, 2090, s, 0.04, env(s, 0.2, 0.002, 0.05, place)); tone('triangle', 2790, 2790, s, 0.04, env(s, 0.25, 0.002, 0.05, place)); } },
+  blocked(){ const t = ac.currentTime; tone('sine', 150, 40, t, 0.5, env(t, 0.8, 0.004, 0.6)); [1319, 1760, 2637].forEach((f, i) => tone('triangle', f, f*0.99, t + i*0.04, 0.9, env(t + i*0.04, 0.18, 0.004, 1))); },
   // the vision in the theatre: a big switch, a slow creak while the head turns, the lamp bursting
   spotlight(place){ const t = ac.currentTime; tone('square', 140, 60, t, 0.05, env(t, 0.7, 0.002, 0.07, place)); hiss(t, 0.05, 'bandpass', 1800, 1, env(t, 0.7, 0.001, 0.06, place)); tone('sawtooth', 100, 100, t + 0.05, 2, env(t + 0.05, 0.05, 0.1, 2.1, place)); },
   creak(place){ const t = ac.currentTime; for (let k = 0; k < 13; k++){ const s = t + k*0.13 + Math.random()*0.04; hiss(s, 0.035, 'bandpass', 520 + k*22 + Math.random()*160, 9, env(s, 0.9, 0.003, 0.05, place)); } },
