@@ -55,7 +55,7 @@ export const GAME = {
   PIANO_LIGHT_M: 15, PIANO_LIGHT_DEG: 22,      // the flashlight hits it from this close, pointing at it within this angle (seen from above)
   PIANO_MIN_S: 1,                              // it always gets to play this long
   // the vision on the theatre stage
-  SCARE_CHANCE: 0.35, SCARE_VIEW_DEG: 40,      // on entering; it waits until the player looks at the stage within this angle
+  SCARE_CHANCE: 0.6,  SCARE_VIEW_DEG: 40,      // on entering; it waits until the player looks at the stage within this angle
   SCARE_BACK_S: 2, SCARE_TURN_S: 1.8, SCARE_STARE_S: 0.5,    // stands with its back to the player, turns its head, stares, gone
   // catching
   CATCH_DIST: 1.2, CATCH_DY: 1.6, FREEZE_S: 5, IMMUNE_AFTER_FREEZE_S: 2,

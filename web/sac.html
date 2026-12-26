@@ -3198,18 +3198,36 @@ function animateGhost(o, g, dt, t){
 }
 
 // ---------- the vision on the theatre stage (game.scare): a spotlight from above, a ghost with its back to the player, its head turns, gone ----------
-// The light is one of the lamp lights borrowed for these seconds (a light of its own would make every shader slower); the sharp edge is a glowing disc.
-const SCARE = {color:0xfff0d2, power:62, up:4.2, lamp:11.5, r:1.7, cone:0.05, disc:0.25, head:3, eyes:0.55};   // light colour, strength (cd), height of the light over the stage, of the visible lamp, radius of the lit circle (m), opacity of beam and circle, how far the head turns (rad), when in the turn the eyes light up
+// The light is one of the lamp lights borrowed for these seconds (a light of its own would make every shader slower). The beam is a picture with soft
+// edges that always faces the camera; it fades toward the floor. Dust floats in it.
+const SCARE = {color:0xfff0d2, power:62, up:4.2, lamp:11.5, r:1.7, beam:0.3, disc:0.3, head:3, eyes:0.55,
+  dust:110, dustSize:0.036, dustLight:1, dustFall:0.05};       // specks, their size (m), brightness, sinking speed (m/s)   // light colour, strength (cd), height of the light over the stage, of the visible lamp, radius of the lit circle (m), opacity of beam (at the top) and circle, how far the head turns (rad), when in the turn the eyes light up
+const beamR = h => 0.16 + (SCARE.r - 0.16)*(1 - h);                         // radius of the beam at height h (0 = floor, 1 = lamp)
 let vision = null;
 function makeVision(){
-  const g = new THREE.Group(), glow = (geo, o) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:SCARE.color, transparent:true, opacity:o, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide, fog:false})); g.add(m); return m; };
-  glow(new THREE.CylinderGeometry(0.16, SCARE.r, SCARE.lamp, 40, 1, true).translate(0, SCARE.lamp/2, 0), SCARE.cone); glow(new THREE.CircleGeometry(SCARE.r, 48).rotateX(-Math.PI/2).translate(0, 0.015, 0), SCARE.disc);
-  const ghost = makeGhost(); scene.remove(ghost); g.add(ghost); g.visible = false; scene.add(g); return {g, ghost};
+  const g = new THREE.Group(), look = o => ({color:SCARE.color, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, fog:false, ...o}), W = 256, T = 512;
+  const pic = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), im = x.createImageData(w, h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) im.data.set([255, 255, 255, 255*Math.max(0, Math.min(1, f((i + 0.5)/w*2 - 1, 1 - (j + 0.5)/h) + (Math.random() - 0.5)/255))], (j*w + i)*4); x.putImageData(im, 0, 0); return new THREE.CanvasTexture(c); };
+  const soft = q => Math.max(0, 1 - q*q)**1.7;                            // 1 in the middle, runs out smoothly at the edge
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(2*SCARE.r, SCARE.lamp).translate(0, SCARE.lamp/2, 0), new THREE.MeshBasicMaterial(look({map:pic(W, T, (x, h) => soft(x*SCARE.r/beamR(h))*(0.06 + 0.94*h**0.8)*Math.min(1, h*8)), opacity:SCARE.beam, side:THREE.DoubleSide}))); g.add(beam);
+  g.add(new THREE.Mesh(new THREE.CircleGeometry(SCARE.r*1.08, 48).rotateX(-Math.PI/2).translate(0, 0.015, 0), new THREE.MeshBasicMaterial(look({map:pic(W, W, (x, h) => { const q = Math.hypot(x, h*2 - 1); return 1 - Math.min(1, Math.max(0, (q - 0.72)/0.27))**2*(3 - 2*Math.min(1, Math.max(0, (q - 0.72)/0.27))); }), opacity:SCARE.disc}))));
+  const dustGeo = new THREE.BufferGeometry(); for (const n of ['position', 'color']) dustGeo.setAttribute(n, new THREE.BufferAttribute(new Float32Array(SCARE.dust*3), 3));
+  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial(look({size:SCARE.dustSize, map:pic(32, 32, (x, h) => soft(Math.hypot(x, h*2 - 1))), vertexColors:true}))); dust.frustumCulled = false; g.add(dust);
+  const ghost = makeGhost(); scene.remove(ghost); g.add(ghost); g.visible = false; scene.add(g); return {g, ghost, beam, dust};
+}
+// dust specks drift round and sink slowly inside the beam; brighter in its middle and near the lamp, each one glitters now and then
+function floatDust(t){
+  const p = vision.dust.geometry.attributes.position, c = vision.dust.geometry.attributes.color, H1 = 6;                          // only the lower part of the beam can be seen
+  for (let i = 0; i < SCARE.dust; i++){
+    const y = (((hash(i)*H1 - t*SCARE.dustFall*(0.5 + hash(i + 0.3))) % H1) + H1) % H1, h = y/SCARE.lamp, q = Math.sqrt(hash(i + 0.6))*0.95, a = hash(i + 0.9)*TAU + t*0.12*(hash(i + 0.1) - 0.5), r = q*beamR(h);
+    p.setXYZ(i, r*Math.cos(a) + 0.05*Math.sin(t*0.6 + i), y, r*Math.sin(a) + 0.05*Math.cos(t*0.47 + i*2));
+    const v = SCARE.dustLight*(1 - q*q)*Math.min(1, y*1.5, (H1 - y)*1.5)*(0.35 + 0.65*Math.max(0, Math.sin(t*(0.8 + hash(i + 0.4)) + i))); c.setXYZ(i, v, v, v);
+  }
+  p.needsUpdate = c.needsUpdate = true;
 }
 function updateVision(t){
   const s = ghostGame.scare, on = !!s && s.t >= 0; if (vision) vision.g.visible = on; if (!on) return;
   vision ??= makeVision(); const at = ghostWorld.stage, {g, ghost} = vision, u = ghost.userData, k = Math.max(0, Math.min(1, (s.t - GAME.SCARE_BACK_S)/GAME.SCARE_TURN_S)), e = k*k*(3 - 2*k), a = SCARE.head*e; g.visible = true;
-  g.position.set(at.x, at.y, at.z); ghost.rotation.y = s.heading; u.head.rotation.y = a; u.tilt.rotation.x = 0.06; u.tilt.rotation.z = 0.015*Math.sin(t*1.3); u.arms.forEach(([up, lo], i) => { up.rotation.z = (i ? 1 : -1)*0.09; lo.rotation.x = -0.1; });
+  g.position.set(at.x, at.y, at.z); vision.beam.rotation.y = Math.atan2(camera.position.x - at.x, camera.position.z - at.z); floatDust(t); ghost.rotation.y = s.heading; u.head.rotation.y = a; u.tilt.rotation.x = 0.06; u.tilt.rotation.z = 0.015*Math.sin(t*1.3); u.arms.forEach(([up, lo], i) => { up.rotation.z = (i ? 1 : -1)*0.09; lo.rotation.x = -0.1; });
   u.eye.color.setHex(k > SCARE.eyes ? GHOST_EYE.angry : 0x050505); u.halo.visible = k > SCARE.eyes; u.halo.material.color.setHex(GHOST_EYE.angry); u.halo.scale.setScalar(0.42); u.mouth.scale.set(0.8, 0.12 + 0.9*Math.max(0, k - 0.8)*5*0.4, 0.5);
   const l = night.pool.at(-1); l.l = null; l.fade = 0; l.p.position.set(at.x, at.y + SCARE.up, at.z); l.p.intensity = SCARE.power*(s.t < 0.12 ? 1.5 : 1);
 }

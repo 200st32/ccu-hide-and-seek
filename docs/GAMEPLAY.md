@@ -81,8 +81,9 @@ An upright piano and bench stand in 鋼琴社 (3F). When the player enters, it p
 keys moving. It stops when the flashlight hits it. At most once every 60 s.
 
 ## Theatre scare (step 14)
-- On entering 演藝廳: 35% chance, at most once per game. A spotlight snaps on and the ghost stands centre stage with its back to the player. After 2 s
+- On entering 演藝廳: 60% chance, at most once per game. A spotlight snaps on and the ghost stands centre stage with its back to the player. After 2 s
   its head slowly turns, the light goes out with a bang, and it is gone.
+- The beam has soft edges, fades toward the floor, and a little dust floats in it.
 - It is only a vision: it can't catch the player and isn't one of the real ghosts.
 - `?scare` makes it happen every time.
 
@@ -163,7 +164,7 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **Subtitle and scream** also come when the player runs through; the restroom entrance in front of the doorways doesn't count.
 - **Piano:** "hits it" means pointing within 22° of the keys (seen from above) from up to 15 m, with nothing between. It always gets to play for 1 s.
   Without the light it plays to the end (4 to 6 s). Ghosts don't react to it.
-- **Theatre:** the 35% is rolled at every entry until it has happened once. The light waits until the player looks at the stage (within 40°) from the audience side.
+- **Theatre:** the 60% is rolled at every entry until it has happened once. The light waits until the player looks at the stage (within 40°) from the audience side.
   The whole scene takes 4.3 s. Real ghosts don't react to it.
 - **Places for batteries and mystery items:** found automatically on furniture tops 0.4 to 1 m high, inside the building, where the player can stand next to them
   and see them. Two things are never closer than 1.5 m. Mystery items are at least 15 m apart.
