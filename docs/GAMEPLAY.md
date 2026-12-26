@@ -59,10 +59,44 @@ Ghosts don't stack: when patrolling, they pick different areas.
 - Below 20% the light dims and flickers. At 0 it turns off.
 - **Empty:** F gives 2 s of weak, flickering light, then nothing for 6 s. The ghost sees the player from 25 m during those 2 s, as with a normal light.
 - A battery adds 60 s, up to full. If the flashlight is already full, the battery stays there.
-- At most 3 batteries in the building at once, on different floors. 30 s after one is taken a new one appears at a random spot the
-  player can reach, at least 25 m from the player and out of sight.
+- 5 batteries in the building at once, spread over the floors (never more than 2 on one). 20 s after one is taken a new one appears at a
+  random spot the player can reach, at least 25 m from the player and out of sight.
+- They stand on tables, counters, shelves and benches, never on the floor.
+- About 1.5 × real size, bright yellow and black. A faint glint within 5 m without the beam, a strong one in the beam within 15 m, and a soft
+  beep every 4 s within 6 m.
 - Batteries are picked up with the same button as items. With a full flashlight it says "電量已滿 Full" and the battery stays there.
-- No glow. Batteries sparkle only when the flashlight beam hits them, within about 10 m.
+
+## Restroom easter egg (step 12)
+- The male character walks into 女廁: a female voice screams "啊！有色狼！". The female character walks into 男廁: a male voice does. With a
+  subtitle on screen. Once per restroom per game. The nearest ghost comes to check the noise.
+- The voice is the browser's own (`speechSynthesis`): a zh-TW voice, or another Chinese one if there is none, at full volume. Female: pitch 1.6,
+  rate 1.2. Male: pitch 0.6, rate 1.1. A voice of the right gender is chosen by name (曉臻, 曉雨, Hanhan, Yating / 雲哲, Zhiwei); if
+  there is none, the pitch makes the difference.
+- A short shriek made with Web Audio comes just before the words. No Chinese voice: only the shriek and the subtitle. M mutes everything.
+- If `web/sounds/scream_f.mp3` or `scream_m.mp3` exists, that file is played instead.
+- `?voicetest`: a page with a button for each scream and the names of the voices used.
+
+## Piano (step 13)
+An upright piano and bench stand in 鋼琴社 (3F). When the player enters, it plays one of 3 short original melodies (4 to 8 notes) by itself, with the
+keys moving. It stops when the flashlight hits it. At most once every 60 s.
+
+## Theatre scare (step 14)
+- On entering 演藝廳: 35% chance, at most once per game. A spotlight snaps on and the ghost stands centre stage with its back to the player. After 2 s
+  its head slowly turns, the light goes out with a bang, and it is gone.
+- It is only a vision: it can't catch the player and isn't one of the real ghosts.
+- `?scare` makes it happen every time.
+
+## Mystery items (step 15)
+6 in the building, one of each kind, at random reachable spots on surfaces, never where a battery or one of the 5 items can be. The button only says
+"E 撿起 ? Pick up". They are used as soon as they are picked up, with a message saying what happened. They don't respawn.
+
+| Good | Effect | Bad | Effect |
+|---|---|---|---|
+| 珍珠奶茶 Bubble tea | no stamina loss for 10 s | 過期便當 Expired bento | no sprint for 10 s |
+| 平安符 Lucky charm | blocks the next catch (shown by the hearts) | 鬧鐘 Alarm clock | rings 5 s, the nearest ghost comes |
+| 綠色餅乾 Green snack | nearest ghost freezes 5 s | 黃色餅乾 Yellow snack | nearest ghost 15% faster for 10 s |
+
+How to tell: the bad bento has flies, the clock ticks, and the two snack bags differ only in colour. No real brands.
 
 ## Night
 - **Light off, indoors:** walls, doors and furniture are visible within about 4 m, dark shapes to about 8 m, nothing useful beyond that.
@@ -99,6 +133,10 @@ The minimap has dark night colours in ghost mode. Item checklist (中文 + Engli
 10. Playtest fixes: no duplicate club names; items that look like normal objects + pick-up button; darker night + brightness slider.
     Screenshots of all 10 item spots, and of the night before and after.
 11. Polish: shoulder camera, even glow, beam that fades out, weak light from an empty flashlight, night minimap.
+12. Batteries easier to find; restroom easter egg.
+13. Piano in 鋼琴社.
+14. Theatre scare.
+15. Mystery items. `?bench` with 3 ghosts and screenshots of every new object.
 
 The ghost and game rules stay separate from rendering, so they can move to the multiplayer server later.
 
@@ -120,8 +158,7 @@ The ghost and game rules stay separate from rendering, so they can move to the m
   open legs don't. Kneeling also works in explore mode.
 - **Student look:** T-shirt or hoodie and all colours are picked at random each time the page loads. The flashlight is only in the hand in ghost mode. The raised arm
   follows the view up to about 60° to each side; the beam always goes where the camera looks.
-- **Batteries:** "full" means 99.5% or more, so a flashlight that has just been switched on doesn't use one up. They lie on the floor inside the building, never in
-  doorways or on stairs. The 3 at the start follow the same distance and sight rules.
+- **Batteries:** "full" means 99.5% or more, so a flashlight that has just been switched on doesn't use one up. The 5 at the start follow the same distance and sight rules.
 - **E button:** a battery that a full flashlight can't take never blocks a door button. Glass counts as a wall, furniture doesn't.
 - **Beam:** it tilts down further when the player looks down, so that it lights a table right in front of them. Near things get less light, so they don't turn plain white.
 - **Darkness:** no working lamp hangs near an item. Moonlight follows the player: it fades in under the open sky or the glass roof and out indoors (about 1 s).
