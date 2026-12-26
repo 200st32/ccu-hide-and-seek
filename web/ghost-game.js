@@ -8,6 +8,7 @@
 //   walkable(a, b, climb)      can a body walk straight from a to b? (closed doors don't count: the ghost opens them)
 //   exitSide(x, y, z)          'in' just inside the exit doorway, 'out' just outside it, else null
 //   restroomAt(x, y, z)        {id, sex} of the restroom at this point ('m' = men's, 'f' = women's), or null
+//   pianoRoom(x, y, z), piano  is this point in the piano room? the point where the piano's keys are
 //   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
 // The player is {x, y, z, light, kneel, sex, look, pick}: sex = 'm' or 'f', look = heading of the view, pick = id of the thing to pick up now (from game.target),
@@ -43,6 +44,10 @@ export const GAME = {
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
   PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
   NOISE_SPEED: 4.5,                            // m/s, how fast a ghost comes to check a noise
+  // the piano that plays by itself
+  PIANO_EVERY_S: 60, PIANO_BEAT_S: 0.55,       // not again within this time; length of one beat
+  PIANO_LIGHT_M: 15, PIANO_LIGHT_DEG: 22,      // the flashlight hits it from this close, pointing at it within this angle (seen from above)
+  PIANO_MIN_S: 1,                              // it always gets to play this long
   // catching
   CATCH_DIST: 1.2, CATCH_DY: 1.6, FREEZE_S: 5, IMMUNE_AFTER_FREEZE_S: 2,
   // path following
@@ -51,6 +56,14 @@ export const GAME = {
   DOOR_REACH: 1.2, DOOR_CLOSE: [2.4, 6],       // opens doors this close; closes them again once it is this far past (not in a chase)
   MAX_STEP_S: 1/60,                            // long frames are cut into steps of at most this
 };
+
+// its melodies, made up for this game: [note (MIDI number, 60 = middle C), beats]
+export const PIANO_TUNES = [
+  [[57, 1], [60, 1], [64, 1], [63, 2], [60, 1], [57, 3]],
+  [[74, 1.5], [73, 0.5], [69, 1], [65, 1], [64, 3]],
+  [[64, 1], [59, 1], [60, 1], [67, 1.5], [66, 0.5], [63, 1], [64, 1], [52, 3]],
+];
+const tuneLength = k => PIANO_TUNES[k].reduce((a, n) => a + n[1], 0)*GAME.PIANO_BEAT_S;
 
 const DEG = Math.PI/180;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -108,12 +121,13 @@ export function findPath(world, nav, a, b, climb = false){
 
 // ---------- game ----------
 // player passed to update(): {x, y, z, light, kneel} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
-//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty, heard (goes to check a noise), peep (voice: 'f' | 'm')
+//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty, heard (goes to check a noise), peep (voice: 'f' | 'm'),
+//   piano (tune), pianoend, pianostop (the light hit it)
 // game.battery = seconds of light left, game.batteries = [{x, y, z, floor}]. They stand on nav.spots.
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
 export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, rng = Math.random}){
-  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, spare:0, spareWait:0, battery:GAME.BATTERY_S, batteries:[], respawn:[],
+  const game = {status:'playing', lives:GAME.LIVES, time:0, timeLeft:countdown, immune:0, ghosts:[], bush:null, events:[], side:null, spare:0, spareWait:0, piano:null, battery:GAME.BATTERY_S, batteries:[], respawn:[],
     items:items.map(it => ({id:it.id, spot:it.spots[Math.floor(rng()*it.spots.length)], found:false}))};
   const cosHalf = Math.cos(GAME.SIGHT_CONE_DEG/2*DEG);
   let prev = copy(player), vel = {x:0, z:0};
@@ -301,6 +315,16 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     const r = pl.sex ? world.restroomAt?.(pl.x, pl.y, pl.z) : null; if (!r || r.sex === pl.sex || peeped.has(r.id)) return;
     peeped.add(r.id); emit('peep', null, {voice:r.sex}); noise(pl);
   }
+  // the piano starts when the player walks in, and stops when the light hits it. game.piano = {tune, t (seconds since it started)} while it plays
+  let atPiano = false, pianoWait = 0;
+  function piano(dt, pl){
+    const now = !!world.pianoRoom?.(pl.x, pl.y, pl.z), came = now && !atPiano; atPiano = now; pianoWait = Math.max(0, pianoWait - dt);
+    if (came && !game.piano && pianoWait === 0){ game.piano = {tune:Math.floor(rng()*PIANO_TUNES.length), t:0}; pianoWait = GAME.PIANO_EVERY_S; emit('piano', null, {tune:game.piano.tune}); return; }
+    if (!game.piano) return;
+    game.piano.t += dt; const p = world.piano;
+    if (game.piano.t >= tuneLength(game.piano.tune)){ game.piano = null; emit('pianoend'); }
+    else if (pl.light && game.piano.t >= GAME.PIANO_MIN_S && dist3(pl, p) < GAME.PIANO_LIGHT_M && pl.look != null && Math.abs(wrap(dirTo(pl, p) - pl.look)) < GAME.PIANO_LIGHT_DEG*DEG && world.sees({x:pl.x, y:pl.y + GAME.EYE_PLAYER[0], z:pl.z}, p)){ game.piano = null; emit('pianostop'); }
+  }
   // where a new ghost appears: indoors, on another floor, far away, and not next to another ghost
   function spawnSpot(pl){
     const far = nav.nodes.filter(n => n.patrol !== false && Math.abs(n.y - pl.y) >= GAME.SPAWN_FLOOR_GAP), ok = far.filter(n => flat(n, pl) >= GAME.SPAWN_MIN_DIST);
@@ -318,7 +342,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     vel = {x:(pl.x - prev.x)/dt, z:(pl.z - prev.z)/dt}; prev = copy(pl);
     if (game.immune > 0 && (game.immune -= dt) <= 0){ game.immune = 0; emit('vulnerable'); }
     goals(pl); if (game.status !== 'playing') return;
-    restrooms(pl);
+    restrooms(pl); piano(dt, pl);
     const bush = world.bushAt(pl.x, pl.y, pl.z);
     if (bush !== game.bush){ game.bush = bush; for (const g of game.ghosts) g.sawBush = bush !== null && g.visible; }   // seen going in: this bush won't help
     for (const g of game.ghosts){
@@ -338,7 +362,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     game.events = [];
     const n = Math.max(1, Math.ceil(dt/GAME.MAX_STEP_S - 1e-6)), a = copy(prev);
     if (dt > 0) for (let i = 1; i <= n && game.status === 'playing'; i++){
-      const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light, kneel:pl.kneel, sex:pl.sex});
+      const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light, kneel:pl.kneel, sex:pl.sex, look:pl.look});
     }
     if (pl.pick != null && game.status === 'playing') pickUp(pl);
     if (pl.spark && game.status === 'playing' && game.battery <= 0 && game.spare === 0 && game.spareWait === 0){ game.spare = GAME.SPARE_S; game.spareWait = GAME.SPARE_WAIT_S; emit('spare'); }

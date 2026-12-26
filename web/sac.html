@@ -173,7 +173,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { GAME, createGame, findPath, offCentre } from './ghost-game.js';
+import { GAME, PIANO_TUNES, createGame, findPath, offCentre } from './ghost-game.js';
 import * as snd from './ghost-sound.js';
 import * as voice from './ghost-voice.js';
 import { dress, randomLook, clipping } from './student.js';
@@ -2895,6 +2895,8 @@ const ghostWorld = {
     const f = L.findIndex(h => Math.abs(h - y) < 1), m = 0.3; if (f < 0 || f > 3 || x < WC.x0 || x > WC.x1 || z < SLOT[1] || z > C2Z[0]) return null;
     const sex = z < WC.rz ? (x < WC.xm ? 'm' : 'f') : x < WC.rx[0] - m ? 'm' : x > WC.rx[1] + m ? 'f' : null; return sex && {id:sex + f, sex};
   },
+  pianoRoom(x, y, z){ const r = PIANO.room, [u, v] = PIANO.uv(x, z); return Math.abs(y - r.y) < 1.5 && u > 0 && u < r.W && v > PIANO_IN && v < r.D; },
+  get piano(){ return PIANO.keysAt; },
   exitSide(x, y, z){ const v = vOf(x, z); return Math.abs(y - L[2]) < 1.5 && Math.abs(uOf(x, z)) < 5 && Math.abs(v) < 3 ? (v > 0 ? 'in' : 'out') : null; },   // main entrance, 3F
   doorAhead(p, heading, reach){
     const dx = Math.sin(heading)*reach, dz = Math.cos(heading)*reach;
@@ -3274,7 +3276,7 @@ function updateGhost(dt){
     animateGhost(o, g, dt, t);
   });
   updateNight(dt, t, near); if (running) ghostRhythm(dt, near, ghostGame.ghosts.some(g => g.state === 'chase' || g.state === 'scream'));
-  animateItems(dt, performance.now()/1000);
+  animateItems(dt, performance.now()/1000); animatePiano(dt);
   if (GHOST_DEBUG) drawGhostDebug();
 }
 
@@ -3341,6 +3343,33 @@ function placeItem(o, s){
 { const n = ITEMS.find(i => i.id === 'notebook').spots[0], rest = new THREE.Mesh(mergeGeometries([new THREE.BoxGeometry(0.15, 0.004, 0.2).translate(0, -0.0025, -0.01), new THREE.BoxGeometry(0.15, 0.03, 0.004).translate(0, 0.0095, 0.1315)]), mat(0xbfc6cb, {roughness:.4, metalness:.3}));
   placeItem(rest, n); rest.castShadow = rest.receiveShadow = true; scene.add(rest); }
 function showItems(){ ghostGame.items.forEach((it, i) => { const o = itemObjs[i] ??= makeItem(it.id); o.visible = !it.found; placeItem(o, it.spot); }); }
+// ---------- the piano in 鋼琴社 (3F): an upright against the west wall, facing the room, with 88 keys that really move, and a bench ----------
+const PIANO_V = 3.8, PIANO_IN = 0.5, KEY_W = 0.0235, KEY_DIP = 0.13;       // its middle this far from the front wall (m); "inside" = this far past the door; white key width; how far a pressed key turns (rad)
+const PIANO = (() => {
+  const room = ROOMS['鋼琴社 Piano Club'], [ox, oz] = room.P(WT/2 + 0.02, PIANO_V), [ax, az] = room.P(WT/2 + 1.02, PIANO_V), rot = Math.atan2(ax - ox, az - oz), g = new THREE.Group(); g.position.set(ox, room.y + 0.02, oz); g.rotation.y = rot;
+  const at = (x, z) => [ox + x*Math.cos(rot) + z*Math.sin(rot), oz - x*Math.sin(rot) + z*Math.cos(rot)], box = (x0, z0, x1, z1, h) => col([at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)], room.y, room.y + h, {cam:false, see:true});
+  box(-0.75, 0, 0.75, 0.38, 1.24); box(-0.75, 0.38, 0.75, 0.66, 0.76); box(-0.42, 0.88, 0.42, 1.22, 0.5);
+  const wood = mat(0x2a1510, {roughness:.22}), edge = mat(0x3d2018, {roughness:.3}), felt = mat(0x5c1220), brass = mat(0xb08a3c, {roughness:.3, metalness:.8}), paper = mat(0xf1ecdc), seat = mat(0x17130f, {roughness:.5});
+  const add = (m, w, h, d, x, y, z, rx = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y + h/2, z); o.rotation.x = rx; g.add(o); };
+  add(wood, 1.48, 1.18, 0.34, 0, 0, 0.18); add(edge, 1.52, 0.035, 0.4, 0, 1.18, 0.2); add(wood, 1.44, 0.08, 0.3, 0, 0.6, 0.5); add(edge, 1.3, 0.36, 0.012, 0, 0.12, 0.353); add(edge, 1.3, 0.24, 0.012, 0, 0.88, 0.353);
+  for (const s of [-1, 1]){ add(wood, 0.1, 0.17, 0.3, s*0.69, 0.6, 0.5); add(wood, 0.08, 0.6, 0.08, s*0.68, 0, 0.58); add(wood, 0.1, 0.06, 0.3, s*0.68, 0, 0.5); add(edge, 0.05, 0.47, 0.05, s*0.37, 0, 0.93); add(edge, 0.05, 0.47, 0.05, s*0.37, 0, 1.17); }
+  add(felt, 1.28, 0.012, 0.012, 0, 0.735, 0.358); add(edge, 1.28, 0.012, 0.1, 0, 0.86, 0.4); add(paper, 0.42, 0.28, 0.004, 0, 0.875, 0.39, -0.16); add(edge, 0.82, 0.04, 0.34, 0, 0.44, 1.05); add(seat, 0.8, 0.035, 0.32, 0, 0.475, 1.05);
+  for (const x of [-0.09, 0, 0.09]) add(brass, 0.035, 0.015, 0.12, x, 0.05, 0.42);
+  joinParts(g); g.traverse(o => { o.castShadow = false; });
+  // keys: turn about their back end; A0 (21) … C8 (108)
+  const IS_BLACK = [1, 3, 6, 8, 10], keys = [], count = [0, 0]; for (let n = 21, w = 0; n <= 108; n++){ const b = +IS_BLACK.includes(n % 12); keys[n] = {b, i:count[b]++, x:(b ? w : w + 0.5)*KEY_W - 26*KEY_W, press:0, held:0}; if (!b) w++; }
+  const im = [[0xf4f0e4, KEY_W - 0.0014, 0.02, 0.15], [0x0d0d0f, 0.0125, 0.026, 0.095]].map(([c, w, h, d], b) => { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(w, h, d).translate(0, h/2, d/2), mat(c, {roughness:.25}), count[b]); m.receiveShadow = true; m.frustumCulled = false; g.add(m); return m; });
+  const M = new THREE.Matrix4(), place = k => { M.makeRotationX(KEY_DIP*k.press).setPosition(k.x, k.b ? 0.707 : 0.695, 0.37 + (k.b ? 0.003 : 0)); im[k.b].setMatrixAt(k.i, M); im[k.b].instanceMatrix.needsUpdate = true; }; keys.forEach(place);
+  scene.add(g); const [kx, kz] = at(0, 0.75), [sx, sz] = at(0, 0.5), inv = room.P(0, 0), du = room.P(1, 0), dv = room.P(0, 1);
+  return {room, g, keys, place, at, keysAt:{x:kx, y:room.y + 0.95, z:kz}, sound:[sx, room.y + 1, sz], uv:(x, z) => [(x - inv[0])*(du[0] - inv[0]) + (z - inv[1])*(du[1] - inv[1]), (x - inv[0])*(dv[0] - inv[0]) + (z - inv[1])*(dv[1] - inv[1])]};
+})();
+let pianoAt = 0;                                                          // how far the melody has been played (s)
+function animatePiano(dt){
+  const p = PIANO, now = ghostGame?.piano; p.g.visible = Math.abs(p.room.y - camera.position.y) < 7 && Math.hypot(p.g.position.x - camera.position.x, p.g.position.z - camera.position.z) < PROP_FAR; 
+  if (now && running){ if (now.t < pianoAt) pianoAt = 0; let s = 0; for (const [n, beats] of PIANO_TUNES[now.tune]){ if (s >= pianoAt && s < now.t){ snd.sound('piano', soundPlace(...p.sound), n); p.keys[n].held = beats*GAME.PIANO_BEAT_S*0.8; } s += beats*GAME.PIANO_BEAT_S; } pianoAt = now.t; }
+  else if (!now) pianoAt = 0;
+  for (const k of p.keys) if (k && (k.held > 0 || k.press > 0)){ if (!now) k.held = 0; k.held -= dt; k.press = Math.max(0, Math.min(1, k.press + (k.held > 0 ? dt*18 : -dt*9))); p.place(k); }
+}
 // batteries: big yellow lantern batteries on furniture. A faint glint nearby, a strong one in the beam, and a soft beep.
 const BATTERY_SCALE = 1.5, GLINT_FAINT = 0.16;                           // × real size; strength of the glint without the beam
 const batteryObjs = [], _v = new THREE.Vector3(), _w = new THREE.Vector3();
@@ -3631,6 +3660,10 @@ function runGhostTests(out){                       // rule tests on an empty fie
     }
     add(`walks to ${it.zh} @ ${s.at} from all 4 floors`, !bad, bad || `at most ${worst.toFixed(0)} s`);
   }
+  if (part('items')){                                                 // the piano: starts when the player walks in through the door, the light stops it, keys and bench stand free
+    const r = PIANO.room, pl = {x:0, y:r.y, z:0, light:true, look:0}, log = [], game = createGame({world:ghostWorld, nav, player:{x:-120, y:0, z:-70}, rng:() => 0.5}), put = (u, v, lu, lv) => { const [x, z] = r.P(u, v), [x2, z2] = r.P(lu, lv); Object.assign(pl, {x, z, look:Math.atan2(x2 - x, z2 - z)}); }, run = s => { for (let t = 0; t < s; t += DT) log.push(...game.update(DT, pl).map(e => e.type)); };
+    const door = r.W/2; put(door, -1, door, 5); run(0.5); const quiet = !log.includes('piano'); put(door, 0.8, door, 5); run(2.5); const plays = !!game.piano; put(door - 4, 3, 0.5, PIANO_V); run(0.1); const stop = log.includes('pianostop') && !game.piano;
+    const q = {x:0, z:0}; [q.x, q.z] = PIANO.at(0, 1.7); const a = {...q}; pushOut(a, r.y); add('piano: plays when you walk in, stops when the light hits it, not in the way', r.y === L[2] && quiet && plays && stop && Math.hypot(a.x - q.x, a.z - q.z) < 0.01 && PIANO.keys.filter(Boolean).length === 88, `${r.y/4 + 1}F, before the door ${quiet ? 'quiet' : 'playing'}, inside ${plays ? 'playing' : 'quiet'}, lit ${stop ? 'stops' : 'goes on'}`); }
   if (part('items')){                                                 // restrooms: on every floor, for both characters, only past the right doorway
     const bad = [], enter = (sex, x, f) => { const pl = {x:-62.5, y:L[f], z:14.8, light:true, sex}, game = createGame({world:ghostWorld, nav, player:pl}), at = (x, y, z) => nav.nodes.filter(n => n.patrol && Math.abs(n.y - y) < 0.1).reduce((a, b) => Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a), g = game.addGhost(at(-40, L[f], 17.5)), far = game.addGhost(at(0, L[(f + 2) % 4], -14)), log = [...game.update(DT, pl)]; g.heading = Math.PI/2;
       Object.assign(pl, {x, z:9}); g.heading = Math.PI/2; log.push(...game.update(DT, pl)); const v = log.filter(e => e.type === 'peep'); if (v.length){ player.pos.set(...SPAWN); Object.assign(pl, {x:-120, y:0, z:-70}); let t = 0; for (; t < 40 && g.state === 'check'; t += DT) game.update(DT, pl); if (g.state !== 'search' || Math.hypot(g.pos.x - x, g.pos.z - 9) > 1.8 || far.state === 'check') bad.push(`${f + 1}F ghost ${g.state} at ${g.pos.x.toFixed(1)}, ${g.pos.y.toFixed(1)}, ${g.pos.z.toFixed(1)} after ${t.toFixed(1)} s, the other one ${far.state}, events ${log.map(e => e.type)}`); }

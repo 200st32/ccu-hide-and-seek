@@ -142,6 +142,7 @@ the official floor map) + Kai's description. Standalone page (index.html links t
 - Picking up: `game.target(player)` = what the E button is for, `pick: id` in the player = take it (checked again in the rules). `useUI` chooses between door and item by view angle.
   Colliders have `wall` (nothing can be picked up through it: walls, doors, glass).
 - `web/ghost-voice.js`: restroom screams (`speechSynthesis`, `chooseVoice`), `?voicetest` page. `web/sounds/scream_f.mp3` / `scream_m.mp3` replace them if present (otherwise two harmless 404s in the console).
+- Piano (鋼琴社): `PIANO` in `sac.html` (model, 88 instanced keys, collider), melodies `PIANO_TUNES` and rules in `ghost-game.js`.
 - Noise: `noise(pos)` in the rules sends the nearest free ghost to look (state `check`).
 - `web/ghost-sound.js`: every sound made with Web Audio (no files). `soundPlace(x, y, z)` gives pan / volume / muffling.
 - Night (`NIGHT` constants, `setNight`, `updateNight`): only in ghost mode, explore stays daytime. One shadowless SpotLight (flashlight) + 3 PointLights that move to the

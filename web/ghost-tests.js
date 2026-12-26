@@ -1,5 +1,5 @@
 // Rule tests for ghost-game.js in an empty 80 × 80 m field with optional walls. Used by sac.html?test, and runs in Node too.
-import { GAME, createGame, buildNav } from './ghost-game.js';
+import { GAME, PIANO_TUNES, createGame, buildNav } from './ghost-game.js';
 import { chooseVoice } from './ghost-voice.js';
 
 // walls: [x0, z0, x1, z1] boxes; bushes: [x, z, r]
@@ -83,6 +83,11 @@ export function runRuleTests(){
     s.run(0.1); const quiet = !s.has('peep'); s.pl.z = -34; s.run(0.1); const v = s.has('peep'), came = s.has('heard'), t0 = s.game.time; s.pl.x = 32; s.pl.z = -10; s.run(0.1); s.pl.x = 0; s.pl.z = -34; s.run(0.1); const n = s.log.filter(e => e.type === 'peep').length; s.pl.x = 500; s.run(9);
     check('restroom: a man in the women’s room, a female voice, once per game, not in the men’s room', quiet && v?.voice === 'f' && n === 1);
     check('a noise brings only the nearest ghost, which then searches there', came?.ghost === 0 && far.state === 'patrol' && s.g.state === 'search' && Math.hypot(s.g.pos.x, s.g.pos.z + 34) < 16, `${s.g.state} at (${s.g.pos.x.toFixed(1)}, ${s.g.pos.z.toFixed(1)})`); }
+  { const s = setup({at:[0, 0, -30], light:false}); s.world.pianoRoom = (x, y, z) => z < -32; s.world.piano = {x:5, y:1, z:-36}; s.pl.look = 0; const n = k => s.log.filter(e => e.type === k).length, go = z => { s.pl.x = 0; s.pl.z = z; };
+    s.g.state = 'frozen'; s.g.timer = 1e9; s.run(0.1); const quiet = !n('piano'); go(-34); s.run(3); const plays = !!s.game.piano; s.pl.light = true; s.pl.look = Math.PI; s.run(0.5); const past = !!s.game.piano; s.pl.look = Math.atan2(5, -2); s.run(0.05);
+    check('piano: plays when the player walks in, stops when the light hits it (not beside it)', quiet && plays && past && n('pianostop') === 1 && !s.game.piano);
+    s.pl.light = false; go(-30); s.run(1); go(-34); s.run(50); const soon = n('piano'); go(-30); s.run(8); go(-34); s.run(0.1); const again = n('piano'); s.run(8); check('piano: at most once every 60 s, and it ends by itself', soon === 1 && again === 2 && n('pianoend') === 1 && s.log.filter(e => e.type === 'piano')[1].t - s.has('piano').t >= 60);
+    check('piano: 3 melodies of 4 to 8 notes', PIANO_TUNES.length === 3 && PIANO_TUNES.every(t => t.length >= 4 && t.length <= 8)); }
   { const V = (name, lang) => ({name, lang}), win = [V('Microsoft Huihui - Chinese (Simplified, PRC)', 'zh-CN'), V('Microsoft Hanhan - Chinese (Traditional, Taiwan)', 'zh-TW'), V('Microsoft Yating - Chinese (Traditional, Taiwan)', 'zh-TW'), V('Microsoft Zhiwei - Chinese (Traditional, Taiwan)', 'zh-TW'), V('Microsoft Zira', 'en-US')];
     const is = (l, s, re) => re.test(chooseVoice(l, s)?.name ?? 'none');
     check('voices: right gender by name, zh-TW first, any Chinese one otherwise, none without', is(win, 'f', /Hanhan|Yating/) && is(win, 'm', /Zhiwei/) && is([V('Google 國語（臺灣）', 'zh-TW'), win[0]], 'm', /Google/) && is([win[0], win[4]], 'f', /Huihui/) && is([V('Microsoft YunJhe Online', 'zh-TW'), V('Microsoft HsiaoChen Online', 'zh-TW')], 'f', /HsiaoChen/) && chooseVoice([win[4]], 'f') === null); }
