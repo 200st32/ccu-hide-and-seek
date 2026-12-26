@@ -32,8 +32,11 @@ export const GAME = {
   KNEEL_CAM: 0.6, KNEEL_LIGHT: 0.6, KNEEL_BLEND: 9,          // camera and flashlight come down this far (m); how fast (1/s)
   // flashlight battery
   BATTERY_S: 120, BATTERY_ADD_S: 60, BATTERY_LOW: 0.2, BATTERY_FULL: 0.995,   // seconds of light; one battery adds; dim below this share; counts as full from here
-  BATTERY_COUNT: 3, BATTERY_RESPAWN_S: 30, BATTERY_MIN_DIST: 25,   // batteries lying around, each on its own floor
-  BATTERY_GLINT: 10, BATTERY_DIM: 0.3,         // sparkles in the beam up to this distance (m); brightness left when almost empty
+  BATTERY_COUNT: 5, BATTERY_RESPAWN_S: 20, BATTERY_MIN_DIST: 25,   // batteries in the building, spread evenly over the floors
+  BATTERY_GLINT: 15, BATTERY_FAINT: 5,         // glints in the beam up to this distance (m); faintly without the beam up to this one
+  BATTERY_BEEP_S: 4, BATTERY_BEEP_DIST: 6,     // a soft beep this often, heard within this distance (m)
+  BATTERY_DIM: 0.3,                            // brightness left when almost empty
+  SPOT_GAP: 1.5,                               // two things (battery, item) never lie closer together than this (m)
   SPARE_S: 2, SPARE_WAIT_S: 6, SPARE_LIGHT: 0.5,   // empty: F still gives this many seconds of weak light (share of the full beam), then this long nothing. The ghost sees it like a normal light
   // reactions
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
@@ -57,7 +60,8 @@ export const offCentre = (v, p) => { const x = p.x - v.x, y = p.y - v.y, z = p.z
 const dist3 = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
 
 // ---------- waypoint graph ----------
-// nav = {nodes: [{x, y, z, patrol}], links: [[[node, length], …], …]}. Link every pair of nearby nodes a body can walk between.
+// nav = {nodes: [{x, y, z, patrol}], links: [[[node, length], …], …], spots: [{x, y, z, floor}]}. spots = free places on furniture that the player can reach.
+// Link every pair of nearby nodes a body can walk between.
 export function buildNav(world, nodes, maxLink){
   const links = nodes.map(() => []);
   for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++){
@@ -103,7 +107,7 @@ export function findPath(world, nav, a, b, climb = false){
 // ---------- game ----------
 // player passed to update(): {x, y, z, light, kneel} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
 //   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty
-// game.battery = seconds of light left, game.batteries = [{x, y, z, floor}]. They lie on waypoints that have a `floor` number.
+// game.battery = seconds of light left, game.batteries = [{x, y, z, floor}]. They stand on nav.spots.
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
 export function createGame({world, nav, player, items = [], countdown = GAME.COUNTDOWN_S, rng = Math.random}){
@@ -223,14 +227,17 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     },
   };
 
-  // a new battery: on a floor that has none, far from the player and out of their sight. Every waypoint can be walked to.
+  // is a place on some furniture still free? Nothing shares a place with something else.
+  const vacant = s => [...game.items.filter(i => !i.found).map(i => i.spot), ...game.batteries].every(o => dist3(o, s) >= GAME.SPOT_GAP);
+  // a new battery: on one of the floors that have the fewest, far from the player and out of their sight
   let made = 0;
   function placeBattery(pl){
     const eyes = [GAME.EYE_PLAYER[0], GAME.EYE_PLAYER[0] + 1].map(h => ({x:pl.x, y:pl.y + h, z:pl.z}));
-    const ok = nav.nodes.filter(n => n.floor != null && !game.batteries.some(b => b.floor === n.floor) && dist3(n, pl) >= GAME.BATTERY_MIN_DIST);
+    const all = nav.spots, on = f => game.batteries.filter(b => b.floor === f).length, least = Math.min(...all.map(s => on(s.floor)));
+    const ok = all.filter(n => on(n.floor) === least && dist3(n, pl) >= GAME.BATTERY_MIN_DIST && vacant(n));
     for (let k = 0; k < 40 && ok.length; k++){
       const n = ok[Math.floor(rng()*ok.length)];
-      if (!eyes.some(e => world.sees(e, {x:n.x, y:n.y + 0.2, z:n.z}))){ game.batteries.push({id:'battery' + ++made, x:n.x, y:n.y, z:n.z, floor:n.floor}); return true; }
+      if (!eyes.some(e => world.sees(e, {x:n.x, y:n.y + 0.2, z:n.z}))){ game.batteries.push({...n, id:'battery' + ++made}); return true; }
     }
     return false;
   }
@@ -280,7 +287,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     if (ok.length) return apart(ok, null);
     return (far.length ? far : nav.nodes).reduce((a, b) => flat(b, pl) > flat(a, pl) ? b : a);
   }
-  if (nav.nodes.some(n => n.floor != null)) for (let i = 0; i < GAME.BATTERY_COUNT; i++) if (!placeBattery(player)) game.respawn.push(1);
+  if (nav.spots?.length) for (let i = 0; i < GAME.BATTERY_COUNT; i++) if (!placeBattery(player)) game.respawn.push(1);
   function tick(dt, pl){
     power(dt, pl); pl.light = (pl.light && game.battery > 0) || game.spare > 0;
     game.time += dt;

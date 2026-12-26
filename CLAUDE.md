@@ -154,9 +154,10 @@ the official floor map) + Kai's description. Standalone page (index.html links t
   flashlight with its own fall-off (`WRAP`, `CURVE`, `NIGHT.flash[2]` = distance where 1/e is left). Adding another point light with decay 0 or another spot light would use these too. `?gpu` uses plain lights.
 - Empty flashlight: `SPARE_*` in `GAME`, `game.spare` / `spareWait`, player input `spark`; `lightOn()` = any light, `flash.on` = the normal one.
 - Kneeling: `player.kneel` / `kneelT` (blend 0..1), numbers `KNEEL_*` in `GAME`; works in explore mode too.
-- Battery rules are in `ghost-game.js` (`BATTERY_*`, `power`, `placeBattery`); batteries lie on waypoints with a `floor` number (grid waypoints, not doorways / stairs).
+- Battery rules are in `ghost-game.js` (`BATTERY_*`, `power`, `placeBattery`); batteries stand on `nav.spots` = free places on furniture
+  (`laySpots`: samples the `TOPS` that `solid()` records for `TOP_KEYS` materials, skips props / colliders / `TOP_BLOCK`; each has `stand`, a place to pick it up from). Nothing to maintain by hand.
   `NIGHT.itemDark` keeps working lamps away from items.
-- `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `patrol`, `spread`, `chase`, `look` (comma-separated; plain `?test` = all).
+- `?test` parts, for running in parallel: `?test=routes`, `rules`, `items`, `spots`, `patrol`, `spread`, `chase`, `look` (comma-separated; plain `?test` = all).
 
 ## Roadmap after that
 0. Polish 活動中心 from Kai's feedback (more photos of 1F offices / 4F / 演藝廳 would help); campus around it as scenery.

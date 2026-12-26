@@ -633,6 +633,8 @@ function sectorPts(cx, cz, r0, r1, a0, a1, n = 3){   // annular sector polygon
 // wall: nothing can be picked up through it (walls, doors, shop windows). The player is a cylinder (radius R, height HEAD) that can step up STEP.
 const R = 0.35, HEAD = 1.8, STEP = 0.5, SNAP = 0.6;
 const cols = [];
+// tops of furniture, in ghost mode things can lie there: [polygon, height]. TOP_BLOCK: [x0, z0, x1, z1, y0, y1] of drawn parts without a collider that stand on one
+const TOPS = [], TOP_KEYS = new Set(['wood', 'maple', 'counter', 'concrete', 'metal', 'dark', 'bed', 'box']), TOP_BLOCK = [];
 const polyBox = pts => { let x0=1e9, z0=1e9, x1=-1e9, z1=-1e9; for (const [x,z] of pts){ if (x<x0)x0=x; if (x>x1)x1=x; if (z<z0)z0=z; if (z>z1)z1=z; } return {x0, z0, x1, z1}; };
 function insidePoly(x, z, pts){
   let inside = false;
@@ -672,6 +674,7 @@ function closestOn(c, x, z){ const best = [0, 0, Infinity]; closestOnRing(x, z, 
 // building blocks: geometry + collider together
 function solid(p, y0, y1, key, o = {}){
   if (key) put(prismGeo(p, y0, y1, o.holes), key, o.cast !== false);
+  if (TOP_KEYS.has(key) && !o.noCol && !o.holes) TOPS.push([p, y1]);
   if (!o.noCol) col(p, y0, y1, {...o, see:o.see ?? (key ? !/glass|rail/i.test(key) : o.cam !== false), wall:o.wall ?? (o.cam !== false || /glass/i.test(key ?? ''))});
 }
 const boxS = (x0, z0, x1, z1, y0, y1, key, o) => solid(rect(x0, z0, x1, z1), y0, y1, key, o);
@@ -1452,7 +1455,7 @@ function furnish(s, w, d, P, y, doorU){
     // two on each long side at ±0.42, one at each end. The whole set fills SET (u, v half sizes); clutter below avoids it.
     const SET = [1.5, 1.65], free = (u0, v0, u1, v1) => u1 < cu - SET[0] || u0 > cu + SET[0] || v1 < cv - SET[1] || v0 > cv + SET[1];
     for (const dv of [-0.355, 0.355]) model('table', cu, cv + dv, 0, 1);
-    colL(cu - 0.57, cv - 0.71, cu + 0.57, cv + 0.71, 0.78);
+    colL(cu - 0.57, cv - 0.71, cu + 0.57, cv + 0.71, 0.78); TOPS.push([[P(cu - 0.57, cv - 0.71), P(cu + 0.57, cv - 0.71), P(cu + 0.57, cv + 0.71), P(cu - 0.57, cv + 0.71)], y + 0.8]);
     for (const [du, dv, fu, fv] of [[-0.42, -1.25, 0, 1], [0.42, -1.25, 0, 1], [-0.42, 1.25, 0, -1], [0.42, 1.25, 0, -1], [-1.05, 0, 1, 0], [1.05, 0, -1, 0]]){
       if (rand() < 0.15) continue;
       const a = (rand() - 0.5)*0.24, ca = Math.cos(a), sa = Math.sin(a);
@@ -1472,7 +1475,7 @@ function furnish(s, w, d, P, y, doorU){
     if (variant === 0){ fbF(0.3, 6.5, 1.0, 10.5, 1.4, 'metal'); }
   } else if (s.k === 'post'){
     fb(0.6, 4.2, w - 0.6, 4.9, 1.05, 'counter');                                // service counter with a glass screen on top
-    { const [ax, az] = P(0.6, 4.55), [bx, bz] = P(w - 0.6, 4.55); put(prismGeo(rect(Math.min(ax, bx), Math.min(az, bz) - 0.02, Math.max(ax, bx), Math.max(az, bz) + 0.02), y + 1.05, y + 2.25), 'glass', false); }
+    { const [ax, az] = P(0.6, 4.55), [bx, bz] = P(w - 0.6, 4.55); put(prismGeo(rect(Math.min(ax, bx), Math.min(az, bz) - 0.02, Math.max(ax, bx), Math.max(az, bz) + 0.02), y + 1.05, y + 2.25), 'glass', false); TOP_BLOCK.push([Math.min(ax, bx), az - 0.02, Math.max(ax, bx), az + 0.02, y + 1.05, y + 2.25]); }
     for (let u = 1.4; u < w - 1; u += 2.4) fb(u, 5.4, u + 1.4, 6.1, 0.76, 'wood');   // clerks' desks
     fb(0.4, d - 0.6, w - 0.4, d - 0.15, 1.9, 'metal');                         // parcel shelves
     fb(0.15, 0.6, 0.55, 3.6, 2.0, 'poBox');                                     // P.O. boxes on the side wall
@@ -2899,6 +2902,46 @@ const ghostWorld = {
   doorDistance: (i, p) => Math.hypot(DOORS[i].c[0] - p.x, DOORS[i].c[1] - p.z) + 4*Math.abs(DOORS[i].y - p.y),
 };
 
+// ---------- free places on furniture (tables, counters, shelves, benches) where batteries can stand ----------
+// Every furniture top at hand height inside the building is sampled; a place counts if nothing stands on it and the player can walk up to
+// it, see it and pick it up from there. {x, y, z, floor, rot (its front faces the player), stand (where the player can stand)}
+const SPOT = {h:[0.4, 1.45], edge:0.16, foot:0.15, clear:0.32, step:0.5, perZone:10, apart:0.9, items:0.9};   // m: height range, distance to the edge, radius and height kept free, sampling; at most perZone in one room, this far apart, and away from every quest item place
+function* laySpots(nodes){
+  const cell = new Map(), key = (x, z) => Math.floor(x) + ',' + Math.floor(z), out = [], count = {};
+  for (const list of Object.values(PROPS)) for (const [x, y, z, sx, sy, sz, , r, , tilt] of list){ const d = tilt ? sz + sy : sz, a = Math.hypot(sx, d)/2, q = {x, z, y0:y - (tilt ? sz/2 : 0), y1:y + sy, sx:sx/2, sz:d/2, c:Math.cos(r), s:Math.sin(r)};
+    for (let i = Math.floor(x - a - 0.2); i <= Math.floor(x + a + 0.2); i++) for (let j = Math.floor(z - a - 0.2); j <= Math.floor(z + a + 0.2); j++){ const k = i + ',' + j; if (!cell.has(k)) cell.set(k, []); cell.get(k).push(q); } }
+  const free = (x, y, z) => { const f = SPOT.foot, hi = y + SPOT.clear;
+    if ((cell.get(key(x, z)) ?? []).some(q => { if (q.y0 >= hi || q.y1 <= y + 0.003) return false; const dx = x - q.x, dz = z - q.z; return Math.abs(dx*q.c - dz*q.s) < q.sx + f && Math.abs(dx*q.s + dz*q.c) < q.sz + f; })) return false;
+    if (TOP_BLOCK.some(b => x > b[0] - f && x < b[2] + f && z > b[1] - f && z < b[3] + f && b[4] < hi && b[5] > y + 0.003)) return false;
+    return !near(x, z).some(c => c.y0 < hi && (c.top ? c.top(x, z) : c.y1) > y + 0.03 && (inside(c, x, z) || closestOn(c, x, z)[2] < f)); };
+  const all = [];
+  for (const [p, y] of TOPS){
+    const floor = [3, 2, 1, 0].find(f => L[f] < y), h = y - L[floor], b = polyBox(p), w = b.x1 - b.x0, d = b.z1 - b.z0;
+    if (floor === undefined || h < SPOT.h[0] || h > SPOT.h[1] || Math.min(w, d) < 2*SPOT.foot || Math.min(w, d) > 3 || !PATROL_IN.some(q => insidePoly((b.x0 + b.x1)/2, (b.z0 + b.z1)/2, q))) continue;
+    const line = (a, l) => { const m = l - 2*SPOT.edge, n = m < 0.2 ? 1 : Math.max(2, Math.floor(m/SPOT.step) + 1); return Array.from({length:n}, (_, i) => n === 1 ? a + l/2 : a + SPOT.edge + m*i/(n - 1)); };
+    for (const x of line(b.x0, w)) for (const z of line(b.z0, d)) if (insidePoly(x, z, p)) all.push({x, y, z, floor});
+  }
+  const order = all.map((s, i) => [hash(i + 0.7), s]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
+  for (const s of order){
+    const zone = s.floor + placeName(s.x, L[s.floor], s.z); if (count[zone] >= SPOT.perZone) continue;
+    if (out.some(o => Math.abs(o.y - s.y) < 1 && Math.hypot(o.x - s.x, o.z - s.z) < SPOT.apart) || ITEMS.some(it => it.spots.some(o => Math.hypot(o.x - s.x, o.y - s.y, o.z - s.z) < SPOT.items)) || !free(s.x, s.y, s.z)) continue;
+    yield; const stand = standBy(s, nodes); if (!stand) continue;
+    s.stand = stand; s.rot = Math.atan2(stand.x - s.x, stand.z - s.z); s.room = placeName(s.x, L[s.floor], s.z); count[zone] = (count[zone] ?? 0) + 1; out.push(s);
+  }
+  return out;
+}
+// a place on the floor from which the player reaches and sees it, connected to the waypoints
+function standBy(s, nodes){
+  const y = L[s.floor], close = nodes.filter(n => Math.abs(n.y - y) < 0.3 && Math.hypot(n.x - s.x, n.z - s.z) < 5.5), top = {x:s.x, y:s.y + 0.12, z:s.z};
+  for (const r of [0.65, 0.8, 1, 1.2]) for (let k = 0; k < 12; k++){
+    const p = {x:s.x + r*Math.cos(k*TAU/12), y, z:s.z + r*Math.sin(k*TAU/12)}, q = {x:p.x, z:p.z}; pushOut(q, y, GHOST_STEP);
+    if (Math.hypot(q.x - p.x, q.z - p.z) > 0.01 || Math.abs(groundAt(p.x, p.z, y) - y) > 0.05) continue;
+    const eye = {x:p.x, y:y + GAME.EYE_PLAYER[0], z:p.z}; if (!ghostWorld.reaches(eye, top) || !ghostWorld.sees(eye, top)) continue;
+    if (close.some(n => Math.hypot(n.x - p.x, n.z - p.z) < 4 && ghostWorld.walkable(n, p) && ghostWorld.walkable(p, n))) return p;
+  }
+  return null;
+}
+
 // ---------- waypoint graph of the whole building ----------
 // Seeds: the points of the ?test routes (every stair, bridge and exit) and both sides of every doorway. From them a grid of
 // waypoints spreads to every floor a body can walk to. Whatever is not connected to the rest is dropped.
@@ -2918,8 +2961,7 @@ function* layNav(){
   const nodes = [], links = [], gridAt = new Map(), cells = new Map(), queue = [];
   const cellKey = (x, z) => Math.floor(x/NAV_LINK) + ',' + Math.floor(z/NAV_LINK);
   const link = (i, j) => { if (i === j || links[i].some(l => l[0] === j)) return; const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y, nodes[i].z - nodes[j].z); links[i].push([j, d]); links[j].push([i, d]); };
-  const add = (x, y, z, extra) => { const i = nodes.push({x, y, z, patrol:y < L[3] + 1 && PATROL_IN.some(p => insidePoly(x, z, p)), floor:null}) - 1;
-    if (!extra && nodes[i].patrol){ const f = L.findIndex(h => Math.abs(h - y) < 0.05); if (f >= 0 && f < 4) nodes[i].floor = f; }            // batteries may lie here (not in doorways or on stairs)
+  const add = (x, y, z, extra) => { const i = nodes.push({x, y, z, patrol:y < L[3] + 1 && PATROL_IN.some(p => insidePoly(x, z, p))}) - 1;
     links.push([]); queue.push(i);
     if (extra){ const k = cellKey(x, z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); } return i; };
   const free = (x, y, z) => { const q = {x, z}; pushOut(q, y, GHOST_STEP); return Math.hypot(q.x - x, q.z - z) < 0.05 && Math.abs(groundAt(x, z, y) - y) < 0.05 && !specialBlocked(x, z, y); };
@@ -2959,7 +3001,8 @@ function* layNav(){
   const comp = nodes.map(() => -1), size = []; let best = 0;
   nodes.forEach((_, s) => { if (comp[s] >= 0) return; const k = size.length, st = [s]; size.push(0); comp[s] = k; while (st.length){ const u = st.pop(); size[k]++; for (const [v] of links[u]) if (comp[v] < 0){ comp[v] = k; st.push(v); } } if (size[k] > size[best]) best = k; });
   const id = []; let m = 0; nodes.forEach((_, i) => { id[i] = comp[i] === best ? m++ : -1; });
-  return {nodes:nodes.filter((_, i) => id[i] >= 0), links:links.filter((_, i) => id[i] >= 0).map(l => l.map(([j, d]) => [id[j], d])), dropped:nodes.length - m};
+  const kept = nodes.filter((_, i) => id[i] >= 0), spots = yield* laySpots(kept);
+  return {nodes:kept, spots, links:links.filter((_, i) => id[i] >= 0).map(l => l.map(([j, d]) => [id[j], d])), dropped:nodes.length - m};
 }
 const floorGap = (a, b) => Math.abs(a.y - b.y), planDist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const GHOST_START_DIST = 45;               // the first ghost starts at least this far from the player
@@ -3192,7 +3235,7 @@ function updateGhost(dt){
     if (e.type === 'door' || e.type === 'doorshut') snd.sound('door', doorPlace(e.door), e.type === 'doorshut');
     if (e.type === 'item' || e.type === 'battery') snd.sound('item');
     if (e.type === 'battery') toast(`撿到電池！電量 ${Math.round(100*e.left/GAME.BATTERY_S)}%<br><small>Battery found. ${Math.round(100*e.left/GAME.BATTERY_S)}% charged</small>`, 1.8);
-    if (e.type === 'batterylow') toast('手電筒快沒電了！<br><small>Flashlight battery low. Batteries on the floor sparkle in the beam</small>', 2.5);
+    if (e.type === 'batterylow') toast('手電筒快沒電了！<br><small>Flashlight battery low. Yellow batteries stand on tables and shelves</small>', 2.5);
     if (e.type === 'batteryempty'){ setFlash(false); snd.sound('click'); toast('手電筒沒電了！按 F 還能閃 2 秒微光<br><small>Flashlight empty. F still gives 2 s of weak light</small>', 3.5); }
     if (e.type === 'caught') snd.sound('caught');
     if (e.type === 'spotted'){ const g = ghostGame.ghosts[e.ghost].pos; snd.sound('scream', soundPlace(g.x, g.y, g.z)); }
@@ -3283,21 +3326,24 @@ function placeItem(o, s){
 { const n = ITEMS.find(i => i.id === 'notebook').spots[0], rest = new THREE.Mesh(mergeGeometries([new THREE.BoxGeometry(0.15, 0.004, 0.2).translate(0, -0.0025, -0.01), new THREE.BoxGeometry(0.15, 0.03, 0.004).translate(0, 0.0095, 0.1315)]), mat(0xbfc6cb, {roughness:.4, metalness:.3}));
   placeItem(rest, n); rest.castShadow = rest.receiveShadow = true; scene.add(rest); }
 function showItems(){ ghostGame.items.forEach((it, i) => { const o = itemObjs[i] ??= makeItem(it.id); o.visible = !it.found; placeItem(o, it.spot); }); }
-// batteries: 6 V lantern batteries on the floor. They sparkle only while the beam is on them.
+// batteries: big yellow lantern batteries on furniture. A faint glint nearby, a strong one in the beam, and a soft beep.
+const BATTERY_SCALE = 1.5, GLINT_FAINT = 0.16;                           // × real size; strength of the glint without the beam
 const batteryObjs = [], _v = new THREE.Vector3(), _w = new THREE.Vector3();
 function animateItems(dt, t){
   const F = flash.spot, far = p => Math.abs(p.y - camera.position.y) > 7 || Math.hypot(p.x - camera.position.x, p.z - camera.position.z) > PROP_FAR;      // not drawn beyond this, like the props
   itemObjs.forEach((o, i) => { const it = ghostGame.items[i]; o.visible = !it.found && !far(it.spot); });
-  ghostGame.batteries.forEach((b, i) => { const o = batteryObjs[i] ??= makeBattery(), g = o.userData.glint; o.visible = !far(b); o.position.set(b.x, b.y, b.z); o.rotation.y = b.x*7;
+  ghostGame.batteries.forEach((b, i) => { const o = batteryObjs[i] ??= makeBattery(), g = o.userData.glint, me = Math.hypot(b.x - player.pos.x, b.y - player.pos.y - 1, b.z - player.pos.z); o.visible = !far(b); o.position.set(b.x, b.y, b.z); o.rotation.y = b.rot;
+    const n = Math.floor(t/GAME.BATTERY_BEEP_S + b.x*0.37), first = o.userData.beep?.[0] !== b.id; if (running && !first && o.userData.beep[1] !== n && me < GAME.BATTERY_BEEP_DIST && Math.abs(b.y - player.pos.y) < 2) snd.sound('beep', soundPlace(b.x, b.y, b.z)); o.userData.beep = [b.id, n];
     _v.set(b.x, b.y + 0.1, b.z).sub(F.position); const d = _v.length(), lit = F.intensity > 0 && d < GAME.BATTERY_GLINT && _v.angleTo(_w.copy(F.target.position).sub(F.position)) < F.angle && ghostWorld.sees(F.position, {x:b.x, y:b.y + 0.1, z:b.z});
-    o.userData.lit += ((lit ? 1 : 0) - o.userData.lit)*Math.min(1, dt*12); const k = Math.max(0, Math.sin(t*3.1 + b.z))**5, f = o.userData.lit; g.visible = f > 0.02; g.material.opacity = f*(0.25 + 0.75*k); g.scale.setScalar(0.12 + 0.3*k); });
+    o.userData.lit += ((lit ? 1 : 0) - o.userData.lit)*Math.min(1, dt*12); const k = Math.max(0, Math.sin(t*3.1 + b.z))**5, f = Math.max(o.userData.lit, GLINT_FAINT*Math.max(0, Math.min(1, (GAME.BATTERY_FAINT - me)*2))); g.visible = f > 0.02; g.material.opacity = f*(0.25 + 0.75*k); g.scale.setScalar(0.12 + 0.3*k); });
   for (let i = ghostGame.batteries.length; i < batteryObjs.length; i++) batteryObjs[i].visible = false;
 }
 function makeBattery(){
   const g = new THREE.Group(), add = (geo, m, y, x = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, 0); o.castShadow = o.receiveShadow = true; g.add(o); }, B = (a, b, c) => new THREE.BoxGeometry(a, b, c), steel = mat(0xc9ccd0, {roughness:.3, metalness:.8});
-  add(B(0.067, 0.072, 0.067), mat(0x23262b, {roughness:.4}), 0.036); add(B(0.0675, 0.03, 0.0675), mat(0xe0a326, {roughness:.4}), 0.087); add(B(0.064, 0.004, 0.064), mat(0x23262b), 0.104);
+  const Y = mat(0xffd000, {roughness:.4}), K = mat(0x16181b, {roughness:.45});
+  add(B(0.067, 0.02, 0.067), K, 0.01); add(B(0.0672, 0.05, 0.0672), Y, 0.045); add(B(0.0674, 0.01, 0.0674), K, 0.064); add(B(0.067, 0.028, 0.067), Y, 0.088); add(B(0.064, 0.004, 0.064), K, 0.104);
   for (const x of [-0.015, 0.015]) add(new THREE.CylinderGeometry(0.004, 0.009, 0.02, 10), steel, 0.115, x);
-  joinParts(g);
+  joinParts(g); g.scale.setScalar(BATTERY_SCALE);
   const tex = label(64, 64, x => { for (const [w, h] of [[30, 2.2], [2.2, 30], [7, 7]]){ const r = x.createRadialGradient(0, 0, 0, 0, 0, 1); r.addColorStop(0, 'rgba(255,250,230,1)'); r.addColorStop(1, 'rgba(255,225,150,0)'); x.save(); x.translate(32, 32); x.scale(w, h); x.fillStyle = r; x.fillRect(-1, -1, 2, 2); x.restore(); } });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true})); s.position.y = 0.12; g.add(s); g.userData.glint = s; g.userData.lit = 0; scene.add(g); return g;
 }
@@ -3528,11 +3574,11 @@ if (Q.has('shot')){
 
 // ---------- self-test: ?test walks scripted routes through the building and reports where each ends ----------
 function helixPath(cx, cz, r, exit, turns){ const p = []; for (let s = 0.3; s <= turns*TAU + 1e-6; s += 0.3) p.push([cx + r*Math.cos(exit + s), cz + r*Math.sin(exit + s)]); return p; }
-const part = n => !Q.get('test') || Q.get('test').split(',').includes(n);   // ?test = everything; ?test=routes,rules,items,patrol,spread,chase,look = only those
+const part = n => !Q.get('test') || Q.get('test').split(',').includes(n);   // ?test = everything; ?test=routes,rules,items,spots,patrol,spread,chase,look = only those
 function runGhostTests(out){                       // rule tests on an empty field, then the ghost in the real atrium
   const add = (name, ok, info = '') => out.push(`${ok ? 'PASS' : 'FAIL'}  Ghost: ${name}  ${info}`), DT = 1/60;
   if (part('rules')) for (const [ok, name, info] of runRuleTests()) add(name, ok, info);
-  if (!['items', 'patrol', 'spread', 'chase'].some(part)) return;
+  if (!['items', 'spots', 'patrol', 'spread', 'chase'].some(part)) return;
   if (part('items')){                                                 // names and hints
     add('every club room has its own name', clubI <= CLUBS.length && new Set(CLUBS).size === CLUBS.length && CLUBS.slice(0, clubI).every(n => ROOMS[n]), `${clubI} rooms, ${CLUBS.length} names`);
     const floorAt = s => floorOf(standNear(s).y) + 1;                  // the floor the player stands on to reach it
@@ -3548,12 +3594,13 @@ function runGhostTests(out){                       // rule tests on an empty fie
   if (part('items')){                                                 // batteries in the real building: the player's own legs can get to them
     const seen = new Set(), bad = []; let n = 0; const from = {x:GHOST_START[0], y:GHOST_START[1], z:GHOST_START[2]};
     for (let s = 1; s <= 12; s++){ const p = [GHOST_START, [0, 0, 0], [-60, 8, 17], [-34, 12, -7]][s % 4], pl = {x:p[0], y:p[1], z:p[2], light:false}, game = createGame({world:ghostWorld, nav, player:pl, rng:rngOf(s*977)});
-      if (game.batteries.length !== 3 || new Set(game.batteries.map(b => b.floor)).size !== 3) bad.push('start');
-      for (const b of game.batteries){ n++; seen.add(b.floor); const path = findPath(ghostWorld, nav, from, b); if (!path || path.partial){ bad.push('no way'); continue; }
+      if (game.batteries.length !== GAME.BATTERY_COUNT || new Set(game.batteries.map(b => b.floor)).size !== 4) bad.push('start');
+      for (const b of game.batteries){ n++; seen.add(b.floor); const path = findPath(ghostWorld, nav, from, b.stand); if (!path || path.partial){ bad.push('no way'); continue; }
         player.pos.set(from.x, from.y, from.z); player.vy = 0; player.onGround = true; let ok = true;                  // walk there with the player's real movement (doors open)
         noDoors(() => { for (const q of path){ let i = 0; while (Math.hypot(q.x - player.pos.x, q.z - player.pos.z) > 0.25 && i++ < 2400){ const dx = q.x - player.pos.x, dz = q.z - player.pos.z, l = Math.hypot(dx, dz); autoInput = {x:dx/l, z:dz/l}; move(1/60); } if (i >= 2400){ ok = false; break; } } }); autoInput = null;
-        if (!ok || Math.hypot(player.pos.x - b.x, player.pos.z - b.z) > GAME.PICK_DIST || Math.abs(player.pos.y - b.y) > 1) bad.push(`stopped at ${player.pos.toArray().map(v => v.toFixed(1))} for ${[b.x, b.y, b.z]}`); } }
-    player.pos.set(...SPAWN); add('batteries: 3 floors each game, and the player can walk to every one', !bad.length && seen.size === 4, bad.length ? bad.slice(0, 3).join(' | ') : `${n} checked, floors ${[...seen].map(f => f + 1).sort().join('/')}`); }
+        Object.assign(pl, {x:player.pos.x, y:player.pos.y, z:player.pos.z, look:Math.atan2(b.x - player.pos.x, b.z - player.pos.z)}); game.battery = 10;
+        if (!ok || game.target(pl)?.id !== b.id || game.target({...pl, kneel:true})?.id !== b.id) bad.push(`stopped at ${player.pos.toArray().map(v => v.toFixed(1))} for ${[b.x, b.y, b.z]}`); } }
+    player.pos.set(...SPAWN); add('batteries: on all 4 floors each game, and the player can walk to every one and pick it up', !bad.length && seen.size === 4, bad.length ? bad.slice(0, 3).join(' | ') : `${n} checked, floors ${[...seen].map(f => f + 1).sort().join('/')}`); }
   { const miss = Object.entries(ROOMS).filter(([n, r]) => !nav.nodes.some(p => { const a = r.P(0, 0), b = r.P(r.W, r.D); return Math.abs(p.y - r.y) < 1 && p.x > Math.min(a[0], b[0]) && p.x < Math.max(a[0], b[0]) && p.z > Math.min(a[1], b[1]) && p.z < Math.max(a[1], b[1]); })).map(([n]) => n);
     add('waypoints inside every room', !miss.length, miss.length ? 'missing: ' + miss.join(', ') : `${Object.keys(ROOMS).length} rooms`); }
   // walk (not teleport) from one far start per floor to every item spot
@@ -3579,7 +3626,8 @@ function runGhostTests(out){                       // rule tests on an empty fie
       Object.assign(pl, {x:x0, y:L[2], z:z0}); game.update(1e-3, pl); for (let i = 0; i < 120 && game.status === 'playing'; i++){ move(DT); Object.assign(pl, {x:player.pos.x, y:player.pos.y, z:player.pos.z}); game.update(DT, pl); } autoInput = null; player.pos.set(...SPAWN);
       if (!k) add('walking out of the main entrance with everything wins', game.status === 'won'); }
   }
-  if (part('items')) testItemPlaces(add);
+  if (part('items')){ testItemPlaces(add); }
+  if (part('spots')) testSpots(add, nav);
   if (part('items')){                                                 // the camera over the shoulder: never inside a wall, wherever the player stands and looks
     const r = rngOf(4711), keep = [yaw, pitch, dist]; let bad = 0, side = 0, n = 0, before = 0; const where = [];
     for (let i = 0; i < 2500; i++){ const q = nav.nodes[Math.floor(r()*nav.nodes.length)]; player.pos.set(q.x + (r() - 0.5)*0.4, q.y, q.z + (r() - 0.5)*0.4); pushOut(player.pos, q.y); yaw = r()*TAU; pitch = r()*1.2 - 0.2; dist = 2 + r()*5; n++;
@@ -3634,6 +3682,16 @@ function testItemPlaces(add){
     o.removeFromParent();
     add(`${it.zh} @ ${s.at}: rests on a surface, cuts into nothing, in plain view`, gap < 0.006 && !cut && seen > 0.75 && (back === '' || back < 0.03), `gap ${(gap*1000).toFixed(1)} mm, ${cut} points cut, ${(seen*100).toFixed(0)} % visible${back === '' ? '' : `, ${(back*100).toFixed(1)} cm from what it leans on`}`);
   }
+}
+// every free place on furniture, checked against the drawn scene: something to stand on under it, nothing drawn in the room a battery needs
+function testSpots(add, nav){
+  scene.updateMatrixWorld(true); const mesh = [], own = new Set(); player.obj.traverse(o => own.add(o)); scene.traverse(o => { if (o.isMesh && !own.has(o) && o.visible !== null && !(o.isInstancedMesh && !PROP_GROUPS.some(G => G.im === o))) mesh.push(o); });
+  const ray = new THREE.Raycaster(), hit = (a, b) => { const d = b.clone().sub(a); ray.far = d.length(); ray.set(a, d.normalize()); return ray.intersectObjects(mesh, false)[0]?.distance ?? Infinity; }, V = (x, y, z) => new THREE.Vector3(x, y, z), bad = [], rooms = new Set();
+  for (const s of nav.spots){ rooms.add(s.room); const gaps = [[0, 0], [0.06, 0.06], [-0.06, 0.06], [0.06, -0.06], [-0.06, -0.06]].map(([a, b]) => hit(V(s.x + a, s.y + 0.03, s.z + b), V(s.x + a, s.y - 0.1, s.z + b)) - 0.03), r = 0.08;                          // one ray may fall into the gap between two planks
+    const cut = [0.05, 0.14].some(h => [[-r, -r, r, r], [-r, r, r, -r]].some(([a, b, c, d]) => hit(V(s.x + a, s.y + h, s.z + b), V(s.x + c, s.y + h, s.z + d)) < Infinity));
+    if (gaps.filter(g => Math.abs(g) > 0.008).length > 1 || cut) bad.push(`${s.room} ${[s.x, s.y, s.z].map(v => v.toFixed(2))} gap ${gaps.map(g => (g*1000).toFixed(0))} mm${cut ? ' cut' : ''}`); }
+  const per = [0, 1, 2, 3].map(f => nav.spots.filter(s => s.floor === f).length);
+  add('free places on furniture: each has a surface under it and nothing in the way', !bad.length && per.every(n => n >= 15), `${nav.spots.length} places (1F–4F: ${per.join(', ')}) in ${rooms.size} rooms${bad.length ? `, ${bad.length} bad: ` + bad.slice(0, 12).join(' | ') : ''}`);
 }
 // a place on the floor next to an item from which it can be reached
 function standNear(s){
