@@ -152,6 +152,8 @@ the official floor map) + Kai's description. Standalone page (index.html links t
   Brightness slider: `BRIGHT`, stored in localStorage `sacBright`. New lights = new shaders: `beginGhost` compiles them behind a "Loading" label. Unlit materials must be added to `NIGHT_DIM` (a colour, or null = lit like everything else at night).
 - Darker night + real items vs. before (3 ghosts, uncapped, 1280×760, atrium / 麗文 2F): ~985 / ~950 → ~900 / ~915 fps.
 - New student models vs. the old ones (3 ghosts, uncapped, 1280×760, atrium close-up): ~990 → ~920 fps. Screenshots in `docs/screenshots/`.
+- `?ghost&bench` measures the named views in `BENCH_VIEWS` (atrium, liwen, piano = 鋼琴社 with the piano playing, restroom; 12 s each), `?bench=piano,restroom` some of them, `?bench=x,y,z,yaw,pitch,dist` any place.
+  Don't read fps from screenshots taken while the test suite runs: any room then drops.
 - `?ghost&bench=…` spawns all 3 ghosts; `?countdown=20` shortens the countdown. Night scene, RTX 4060 Ti: 200 fps with vsync (200 Hz); uncapped (measured with two ghosts) ~790 fps at 1280×760, ~320–370 at 2560×1440. Not measured on a slow GPU or phone yet.
 - Colliders have `cam` (stops the camera) and `see` (stops the ghost's sight: solid furniture yes, glass / railings no); `solid()` sets `see` from the material.
 - Camera: `placeCamera(visY, dt, want)`, `SHOULDER` m to the right in ghost mode only; `?test=items` checks 2500 random views for walls. E picks by `viewRay()` / `offCentre` (screen centre).

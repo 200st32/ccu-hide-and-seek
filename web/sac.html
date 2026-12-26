@@ -3976,10 +3976,16 @@ async function testLook(out){
 }
 if (Q.has('test')) runTests().catch(e => { console.error(e); const el = document.getElementById('testout'); el.textContent = 'FAIL  tests stopped: ' + e.stack; el.style.display = 'block'; });
 
-// ---------- ?bench=x,y,z,yaw,pitch,dist: 6 s warm-up spin (dynamic resolution settles), then 6 s measured spin; reports fps / frame times / draw calls ----------
-let bench = null;
+// ---------- ?bench: 6 s warm-up spin (dynamic resolution settles), then 6 s measured spin per view; reports fps / frame times / draw calls ----------
+// ?bench = all named views one after the other, ?bench=piano,restroom = some of them, ?bench=x,y,z,yaw,pitch,dist = any place. In the piano club the piano plays all the time.
+const BENCH_VIEWS = {atrium:[0, 0, 0, 1.2, 0.2, 4], liwen:[22, 4, -21.5, 1.57, 0.28, 3.2], piano:[-54, 8, 13, 0.6, 0.25, 2.4], restroom:[-60.25, 8, 12.2, 0.2, 0.2, 2.5]};
+let bench = null; const benchTodo = [], benchOut = [];
+function nextBench(){
+  const [name, [x, y, z, yw, pt, ds]] = benchTodo.shift(); player.pos.set(x, y, z); yaw = yw; pitch = pt; dist = ds; player.heading = yaw + Math.PI;
+  bench = {name, t:0, ms:[], yaw0:yw, calls:0, tris:0, tex:0};
+}
 function benchFrame(ms){
-  bench.t += ms;
+  bench.t += ms; if (bench.name === 'piano' && ghostGame) ghostGame.piano ??= {tune:0, t:0};
   const W0 = 6000;
   if (bench.t < W0){ yaw = bench.yaw0 + TAU * bench.t / W0; return; }
   bench.ms.push(ms); yaw = bench.yaw0 + TAU * Math.min(1, (bench.t - W0) / 6000);
@@ -3988,17 +3994,17 @@ function benchFrame(ms){
   const a = bench.ms.slice().sort((x, y) => x - y), avg = a.reduce((x, y) => x + y, 0) / a.length;
   const gl = renderer.getContext?.(), dbg = gl?.getExtension?.('WEBGL_debug_renderer_info');
   const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?';
-  const out = `BENCH ${innerWidth}x${innerHeight} @${renderer.getPixelRatio()} ${composer ? '+AO' : 'noAO'} gpu=${gpu}\n` +
+  benchOut.push(`BENCH ${bench.name} ${innerWidth}x${innerHeight} @${renderer.getPixelRatio()} ${composer ? '+AO' : 'noAO'} gpu=${gpu}\n` +
     `frames ${a.length}  avg ${(1000/avg).toFixed(1)} fps (${avg.toFixed(2)} ms)  p50 ${a[a.length >> 1].toFixed(2)} ms  p95 ${a[Math.floor(a.length*0.95)].toFixed(2)} ms\n` +
-    `max draw calls ${bench.calls}  max triangles ${(bench.tris/1000).toFixed(1)}k  textures ${bench.tex}`;
-  const el = document.getElementById('testout'); el.textContent = out; el.style.display = 'block'; console.log(out);
-  bench = null;
+    `max draw calls ${bench.calls}  max triangles ${(bench.tris/1000).toFixed(1)}k  textures ${bench.tex}`);
+  bench = null; if (benchTodo.length) return nextBench();
+  const out = benchOut.join('\n\n'), el = document.getElementById('testout'); el.textContent = out; el.style.display = 'block'; console.log(out);
 }
 if (Q.has('bench')) (async () => {                                     // with ?ghost: the night scene with all the ghosts
   if (ghostUp){ await ghostUp; while (ghostGame.ghosts.length < GAME.MAX_GHOSTS){ ghostGame.timeLeft = 1e-4; ghostGame.update(1e-3, ghostPlayer()); } }
-  const [x, y, z, yw, pt, ds] = Q.get('bench').split(',').map(Number);
-  start(); player.pos.set(x, y, z); yaw = yw; pitch = pt; dist = ds; player.heading = yaw + Math.PI;
-  bench = {t:0, ms:[], yaw0:yw, calls:0, tris:0, tex:0};
+  const q = Q.get('bench'), names = q.split(',').filter(n => BENCH_VIEWS[n]);
+  if (/^-?[\d.]+,/.test(q)) benchTodo.push(['', q.split(',').map(Number)]); else for (const n of names.length ? names : Object.keys(BENCH_VIEWS)) benchTodo.push([n, BENCH_VIEWS[n]]);
+  start(); nextBench();
 })();
 </script>
 </body>
