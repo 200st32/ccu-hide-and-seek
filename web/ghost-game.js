@@ -7,9 +7,10 @@
 //   move(p, dx, dz, climb)     move body p with collision, following the floor (climb: may also get onto counters, planters …)
 //   walkable(a, b, climb)      can a body walk straight from a to b? (closed doors don't count: the ghost opens them)
 //   exitSide(x, y, z)          'in' just inside the exit doorway, 'out' just outside it, else null
+//   restroomAt(x, y, z)        {id, sex} of the restroom at this point ('m' = men's, 'f' = women's), or null
 //   doorAhead(p, heading, reach)  closed door in the way (id), or null;  openDoor(id), closeDoor(id)
 // Positions are {x, y, z} (y = feet), metres and seconds; heading 0 = +z, like the player.
-// The player is {x, y, z, light, kneel, look, pick}: look = heading of the view, pick = id of the thing to pick up now (from game.target),
+// The player is {x, y, z, light, kneel, sex, look, pick}: sex = 'm' or 'f', look = heading of the view, pick = id of the thing to pick up now (from game.target),
 // spark = true: F pressed with an empty flashlight. view = {x, y, z, dx, dy, dz}: the camera and its direction (unit vector), so that the thing nearest the screen centre is chosen.
 
 export const GAME = {
@@ -41,6 +42,7 @@ export const GAME = {
   // reactions
   SCREAM_S: 0.5, SEARCH_S: 8, SEARCH_RADIUS: 14, SEARCH_LOOK_S: 1.2,   // pause to look around at each search point
   PATROL_MEMORY: 5, PATROL_AVOID: 12,          // don't go back near the last few patrol points
+  NOISE_SPEED: 4.5,                            // m/s, how fast a ghost comes to check a noise
   // catching
   CATCH_DIST: 1.2, CATCH_DY: 1.6, FREEZE_S: 5, IMMUNE_AFTER_FREEZE_S: 2,
   // path following
@@ -106,7 +108,7 @@ export function findPath(world, nav, a, b, climb = false){
 
 // ---------- game ----------
 // player passed to update(): {x, y, z, light, kneel} (light = flashlight on). update() returns what happened as [{type, ghost?, ...}]:
-//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty
+//   spotted, turnstop, lost, patrol, door, doorshut, caught, unfreeze, vulnerable, over, item, allfound, notyet (left without everything), won, newghost (count), battery (seconds left), batterylow, batteryempty, heard (goes to check a noise), peep (voice: 'f' | 'm')
 // game.battery = seconds of light left, game.batteries = [{x, y, z, floor}]. They stand on nav.spots.
 // countdown: seconds to the next ghost (default GAME.COUNTDOWN_S). timeLeft is 0 once all ghosts are there.
 // items: [{id, spots: [{x, y, z, …}, …]}]; one spot each is picked at random → game.items [{id, spot, found}]
@@ -173,7 +175,19 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
   }
   function turnStop(g, a){ g.state = 'turnstop'; g.timer = GAME.TURN_STOP_S; g.turnTo = a; g.turns = []; emit('turnstop', g); }
 
+  // a noise at pos: the nearest ghost that is not after the player (or frozen) goes to look, and searches there
+  function noise(pos){
+    const free = game.ghosts.filter(g => ['patrol', 'search', 'check'].includes(g.state)); if (!free.length) return;
+    const g = free.reduce((a, b) => away(b.pos, pos) < away(a.pos, pos) ? b : a); setState(g, 'check'); g.lastSeen = copy(pos); g.lastDir = null; emit('heard', g);
+  }
+
   const think = {
+    check(g, dt){
+      if (g.visible) return spot(g);
+      if (!g.planned){ g.planned = g.lastSeen; g.path = findPath(world, nav, g.pos, g.lastSeen) || []; }
+      if (follow(g, GAME.NOISE_SPEED, dt)) setState(g, 'search', GAME.SEARCH_S);
+      else face(g, dirTo(g.pos, g.path[0]), dt*2);
+    },
     patrol(g, dt){
       if (g.visible) return spot(g);
       if (follow(g, GAME.PATROL_SPEED, dt)) stroll(g);
@@ -281,6 +295,12 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     const side = world.exitSide?.(pl.x, pl.y, pl.z) ?? null, left = game.side === 'in' && side === 'out'; game.side = side;
     if (left && game.items.length){ if (game.items.every(i => i.found)){ game.status = 'won'; emit('won'); } else emit('notyet', null, {missing:game.items.filter(i => !i.found).length}); }
   }
+  // someone in the other sex's restroom: a scream, once per restroom
+  const peeped = new Set();
+  function restrooms(pl){
+    const r = pl.sex ? world.restroomAt?.(pl.x, pl.y, pl.z) : null; if (!r || r.sex === pl.sex || peeped.has(r.id)) return;
+    peeped.add(r.id); emit('peep', null, {voice:r.sex}); noise(pl);
+  }
   // where a new ghost appears: indoors, on another floor, far away, and not next to another ghost
   function spawnSpot(pl){
     const far = nav.nodes.filter(n => n.patrol !== false && Math.abs(n.y - pl.y) >= GAME.SPAWN_FLOOR_GAP), ok = far.filter(n => flat(n, pl) >= GAME.SPAWN_MIN_DIST);
@@ -298,6 +318,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     vel = {x:(pl.x - prev.x)/dt, z:(pl.z - prev.z)/dt}; prev = copy(pl);
     if (game.immune > 0 && (game.immune -= dt) <= 0){ game.immune = 0; emit('vulnerable'); }
     goals(pl); if (game.status !== 'playing') return;
+    restrooms(pl);
     const bush = world.bushAt(pl.x, pl.y, pl.z);
     if (bush !== game.bush){ game.bush = bush; for (const g of game.ghosts) g.sawBush = bush !== null && g.visible; }   // seen going in: this bush won't help
     for (const g of game.ghosts){
@@ -317,7 +338,7 @@ export function createGame({world, nav, player, items = [], countdown = GAME.COU
     game.events = [];
     const n = Math.max(1, Math.ceil(dt/GAME.MAX_STEP_S - 1e-6)), a = copy(prev);
     if (dt > 0) for (let i = 1; i <= n && game.status === 'playing'; i++){
-      const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light, kneel:pl.kneel});
+      const k = i/n; tick(dt/n, {x:a.x + (pl.x - a.x)*k, y:a.y + (pl.y - a.y)*k, z:a.z + (pl.z - a.z)*k, light:pl.light, kneel:pl.kneel, sex:pl.sex});
     }
     if (pl.pick != null && game.status === 'playing') pickUp(pl);
     if (pl.spark && game.status === 'playing' && game.battery <= 0 && game.spare === 0 && game.spareWait === 0){ game.spare = GAME.SPARE_S; game.spareWait = GAME.SPARE_WAIT_S; emit('spare'); }

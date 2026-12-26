@@ -1,5 +1,6 @@
 // Rule tests for ghost-game.js in an empty 80 × 80 m field with optional walls. Used by sac.html?test, and runs in Node too.
 import { GAME, createGame, buildNav } from './ghost-game.js';
+import { chooseVoice } from './ghost-voice.js';
 
 // walls: [x0, z0, x1, z1] boxes; bushes: [x, z, r]
 export function fieldWorld(walls = [], bushes = []){
@@ -18,7 +19,7 @@ export function runRuleTests(){
     const pl = {x:at[0], y:at[1], z:at[2], light}, game = createGame({world, nav:buildNav(world, nodes, 15), player:pl, rng:() => 0.37}), g = game.addGhost({x:0, y:0, z:0});
     g.heading = heading; const log = [];
     const run = (s, f) => { for (let t = 0; t < s - 1e-9; t += DT){ f?.(t); for (const e of game.update(DT, pl)) log.push({...e, t:game.time}); } };
-    return {game, g, pl, log, run, has:n => log.find(e => e.type === n)};
+    return {game, g, pl, log, run, world, has:n => log.find(e => e.type === n)};
   }
   const spotted = o => { const s = setup(o); s.run(DT); return !!s.has('spotted'); };
   const polar = (deg, d) => [Math.sin(deg*Math.PI/180)*d, 0, Math.cos(deg*Math.PI/180)*d];
@@ -78,6 +79,13 @@ export function runRuleTests(){
     s.pl.x = 500; press(); s.run(2.2); const off = s.has('spareoff'); press(); s.run(5.6); press(); const early = count('spare'); s.run(0.4); press(); const again = s.log.filter(e => e.type === 'spare').at(-1);
     check('empty flashlight: 2 s of light, then 6 s nothing', Math.abs(off.t - t0 - 2) < 0.05 && early === 1 && count('spare') === 2 && again.t - off.t >= 6, `${(off.t - t0).toFixed(2)} s, again after ${(again.t - off.t).toFixed(2)} s`);
     const f = setup({at:[0, 0, 20], light:false}); f.game.update(DT, {...f.pl, spark:true}); check('no weak light while there is battery left', f.game.spare === 0); }
+  { const s = setup({at:[0, 0, -30], light:false}), far = s.game.addGhost({x:35, y:0, z:35}); s.pl.sex = 'm'; s.world.restroomAt = (x, y, z) => z < -32 ? {id:'f0', sex:'f'} : x > 30 && z < 0 ? {id:'m0', sex:'m'} : null;
+    s.run(0.1); const quiet = !s.has('peep'); s.pl.z = -34; s.run(0.1); const v = s.has('peep'), came = s.has('heard'), t0 = s.game.time; s.pl.x = 32; s.pl.z = -10; s.run(0.1); s.pl.x = 0; s.pl.z = -34; s.run(0.1); const n = s.log.filter(e => e.type === 'peep').length; s.pl.x = 500; s.run(9);
+    check('restroom: a man in the women’s room, a female voice, once per game, not in the men’s room', quiet && v?.voice === 'f' && n === 1);
+    check('a noise brings only the nearest ghost, which then searches there', came?.ghost === 0 && far.state === 'patrol' && s.g.state === 'search' && Math.hypot(s.g.pos.x, s.g.pos.z + 34) < 16, `${s.g.state} at (${s.g.pos.x.toFixed(1)}, ${s.g.pos.z.toFixed(1)})`); }
+  { const V = (name, lang) => ({name, lang}), win = [V('Microsoft Huihui - Chinese (Simplified, PRC)', 'zh-CN'), V('Microsoft Hanhan - Chinese (Traditional, Taiwan)', 'zh-TW'), V('Microsoft Yating - Chinese (Traditional, Taiwan)', 'zh-TW'), V('Microsoft Zhiwei - Chinese (Traditional, Taiwan)', 'zh-TW'), V('Microsoft Zira', 'en-US')];
+    const is = (l, s, re) => re.test(chooseVoice(l, s)?.name ?? 'none');
+    check('voices: right gender by name, zh-TW first, any Chinese one otherwise, none without', is(win, 'f', /Hanhan|Yating/) && is(win, 'm', /Zhiwei/) && is([V('Google 國語（臺灣）', 'zh-TW'), win[0]], 'm', /Google/) && is([win[0], win[4]], 'f', /Huihui/) && is([V('Microsoft YunJhe Online', 'zh-TW'), V('Microsoft HsiaoChen Online', 'zh-TW')], 'f', /HsiaoChen/) && chooseVoice([win[4]], 'f') === null); }
   { const world = fieldWorld([[-1, -40, 1, 40]]), nodes = []; for (const y of [0, 4, 8, 12]) for (let x = -35; x <= 35; x += 5) for (let z = -35; z <= 35; z += 5) if (Math.abs(x) > 2) nodes.push({x, y, z});
     const spots = nodes.map(n => ({x:n.x + 1, y:n.y + 0.8, z:n.z, floor:n.y/4}));
     let s = 11; const pl = {x:-30, y:0, z:0, light:true}, game = createGame({world, nav:{nodes, links:nodes.map(() => []), spots}, player:pl, rng:() => (s = s*16807 % 2147483647)/2147483647}), log = []; let T = 0;

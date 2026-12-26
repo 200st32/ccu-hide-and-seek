@@ -11,6 +11,11 @@ export function start(){
   }
   if (ac.state === 'suspended') ac.resume().catch(() => {});
 }
+export const isMuted = () => muted;
+export const decode = b => new (globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext)(1, 1, 44100).decodeAudioData(b);   // works before the first click
+let playing = null;
+export function clip(buffer){ if (!ready()) return; stopClip(); playing = ac.createBufferSource(); playing.buffer = buffer; playing.connect(out); playing.start(); }
+export function stopClip(){ try { playing?.stop(); } catch {} playing = null; }
 export const ready = () => !!ac && ac.state === 'running';
 export function toggleMute(){ muted = !muted; if (out) out.gain.setTargetAtTime(muted ? 0 : VOLUME, ac.currentTime, 0.03); return muted; }
 
@@ -41,6 +46,12 @@ Object.assign(play, {
       for (const m of [1, 1.017, 1.52]){ const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(380*m, t); o.frequency.exponentialRampToValueAtTime(860*m, t + 0.22); o.frequency.exponentialRampToValueAtTime(300*m, t + d);
         const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 27 + m*9; lg.gain.value = 70; l.connect(lg).connect(o.frequency); for (const x of [o, l]){ x.start(t); x.stop(t + d + 0.05); } o.connect(b); } }
     hiss(t, d, 'bandpass', 2600, 1.2, env(t, 0.5, 0.04, d*0.9, place)); },
+  // a startled person: one vowel ("ah") sliding up and breaking, high for a woman, lower for a man
+  shriek(sex){ const t = ac.currentTime, d = 0.75, f = sex === 'f', g = env(t, 0.95, 0.03, d), base = f ? 620 : 290;
+    for (const [q0, q, v] of f ? [[1050, 5, 1], [1700, 7, .7], [3300, 8, .5]] : [[760, 5, 1], [1250, 7, .7], [2650, 8, .45]]){ const b = ac.createBiquadFilter(), k = ac.createGain(); b.type = 'bandpass'; b.frequency.value = q0; b.Q.value = q; k.gain.value = v*3; b.connect(k).connect(g);
+      for (const m of [1, 1.008]){ const o = ac.createOscillator(), l = ac.createOscillator(), lg = ac.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(base*m, t); o.frequency.exponentialRampToValueAtTime(base*1.75*m, t + 0.14); o.frequency.setValueAtTime(base*1.75*m, t + 0.4); o.frequency.exponentialRampToValueAtTime(base*1.1*m, t + d);
+        l.frequency.value = 9; lg.gain.value = base*0.05; l.connect(lg).connect(o.frequency); for (const x of [o, l]){ x.start(t); x.stop(t + d + 0.05); } o.connect(b); } }
+    hiss(t, d, 'bandpass', f ? 3200 : 2100, 1, env(t, 0.2, 0.03, d*0.8)); },
   // boots: heavy when it runs; now and then the keys on its belt jingle
   step(place, run){ const t = ac.currentTime; tone('sine', run ? 105 : 80, 38, t, 0.16, env(t, run ? 0.75 : 0.5, 0.004, 0.19, place)); hiss(t, 0.07, 'lowpass', run ? 900 : 520, 0.7, env(t, 0.3, 0.003, 0.08, place)); },
   keys(place){ const t = ac.currentTime; for (let k = 0; k < 5; k++){ const s = t + k*0.035 + Math.random()*0.03; tone('triangle', 3200 + Math.random()*2600, 3000 + Math.random()*1500, s, 0.09, env(s, 0.07, 0.002, 0.11, place)); } },

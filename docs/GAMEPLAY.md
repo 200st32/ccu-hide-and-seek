@@ -159,6 +159,8 @@ The ghost and game rules stay separate from rendering, so they can move to the m
 - **Student look:** T-shirt or hoodie and all colours are picked at random each time the page loads. The flashlight is only in the hand in ghost mode. The raised arm
   follows the view up to about 60° to each side; the beam always goes where the camera looks.
 - **Batteries:** "full" means 99.5% or more, so a flashlight that has just been switched on doesn't use one up. The 5 at the start follow the same distance and sight rules.
+- **Noise:** the nearest ghost that is patrolling or searching goes to the place at 4.5 m/s and searches there for 8 s. A ghost that is chasing or frozen doesn't react.
+- **Subtitle and scream** also come when the player runs through; the restroom entrance in front of the doorways doesn't count.
 - **E button:** a battery that a full flashlight can't take never blocks a door button. Glass counts as a wall, furniture doesn't.
 - **Beam:** it tilts down further when the player looks down, so that it lights a table right in front of them. Near things get less light, so they don't turn plain white.
 - **Darkness:** no working lamp hangs near an item. Moonlight follows the player: it fades in under the open sky or the glass roof and out indoors (about 1 s).

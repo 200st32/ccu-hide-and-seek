@@ -92,6 +92,8 @@ html,body{margin:0;height:100%;overflow:hidden;-webkit-text-size-adjust:100%;ove
 @keyframes beat{50%{transform:translateX(-50%) scale(1.15)}}
 #toast.alarm{background:rgba(150,12,12,.88);font-size:30px;animation:shake .12s 12 alternate}
 @keyframes shake{from{margin-left:-7px}to{margin-left:7px}}
+#sub{left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));max-width:92vw;text-align:center;font-size:26px;font-weight:800;line-height:1.25;opacity:0;transition:opacity .2s;-webkit-text-stroke:5px #000;paint-order:stroke fill}
+#sub small{font-size:16px;-webkit-text-stroke-width:4px}
 @media(prefers-reduced-motion:reduce){#clock.soon,#toast.alarm{animation:none}}
 #lives .lost{color:#fff;opacity:.3}
 #toast{top:24%;left:50%;transform:translateX(-50%);max-width:90vw;text-align:center;font-size:22px;font-weight:800;background:rgba(18,22,28,.72);padding:12px 22px;border-radius:14px;opacity:0;transition:opacity .25s;text-shadow:none}
@@ -162,6 +164,7 @@ body:has(#items:not(:empty)) #mhelp{bottom:auto;top:52%}
 <div class="hud" id="batt" aria-label="Flashlight battery 手電筒電量"><b>電池 Battery</b><span><i></i></span><em></em></div>
 <ul class="hud" id="items" aria-label="Items 物品"></ul>
 <div class="hud" id="toast" role="status"></div>
+<div class="hud" id="sub" role="status"></div>
 <pre id="gdbg"></pre>
 <div id="over"><div><h1>遊戲結束 Game over</h1><p>三條命都沒了。<br>The ghost caught you three times.</p><button id="again" type="button">再玩一次 Play again</button> <button id="quit" type="button">離開 Quit</button></div></div>
 <div id="start"><div><h1>中正大學 活動中心</h1><p>Explore all four floors of the Student Activity Center. The main entrance is on 3F. 正門在三樓，小吃街在一樓。</p><div id="pick" role="group" aria-label="Character 角色"><span>角色 Character</span><button type="button" data-sex="m" aria-pressed="true">男 Male</button><button type="button" data-sex="f" aria-pressed="false">女 Female</button></div><button id="go">自由探索 Explore</button><br><button id="goGhost" type="button">鬼模式 Ghost mode</button><fieldset id="night"><label for="bright">鬼模式亮度 Ghost mode brightness</label><canvas id="brightTest" width="420" height="116" role="img" aria-label="Brightness test image 亮度測試圖"></canvas><input id="bright" type="range"><p>往左調暗，直到左邊的圖案快要看不見。<br>Turn it down until the left symbol is barely visible.</p></fieldset><a href="index.html">← Whole campus 全校園</a></div></div>
@@ -172,9 +175,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { GAME, createGame, findPath, offCentre } from './ghost-game.js';
 import * as snd from './ghost-sound.js';
+import * as voice from './ghost-voice.js';
 import { dress, randomLook, clipping } from './student.js';
 
 const Q = new URLSearchParams(location.search);
+if (Q.has('voicetest')){ voice.voiceTest(); await new Promise(() => {}); }      // only that page: nothing below runs
 const { runRuleTests } = Q.has('test') ? await import('./ghost-tests.js') : {};
 const canvas = document.getElementById('game');
 const MOBILE = matchMedia('(pointer:coarse)').matches || innerWidth < 700;
@@ -2886,6 +2891,10 @@ const ghostWorld = {
     const go = () => { const y = traceWalk(a, b, climb ? GHOST_CLIMB : GHOST_STEP, climb ? GHOST_CLIMB : SNAP); return y !== null && Math.abs(y - b.y) < 1.2; };
     return doorsIgnored ? go() : noDoors(go);
   },
+  restroomAt(x, y, z){                                                  // past the 男 / 女 doorway, on any floor
+    const f = L.findIndex(h => Math.abs(h - y) < 1), m = 0.3; if (f < 0 || f > 3 || x < WC.x0 || x > WC.x1 || z < SLOT[1] || z > C2Z[0]) return null;
+    const sex = z < WC.rz ? (x < WC.xm ? 'm' : 'f') : x < WC.rx[0] - m ? 'm' : x > WC.rx[1] + m ? 'f' : null; return sex && {id:sex + f, sex};
+  },
   exitSide(x, y, z){ const v = vOf(x, z); return Math.abs(y - L[2]) < 1.5 && Math.abs(uOf(x, z)) < 5 && Math.abs(v) < 3 ? (v > 0 ? 'in' : 'out') : null; },   // main entrance, 3F
   doorAhead(p, heading, reach){
     const dx = Math.sin(heading)*reach, dz = Math.cos(heading)*reach;
@@ -2966,7 +2975,9 @@ function* layNav(){
     if (extra){ const k = cellKey(x, z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); } return i; };
   const free = (x, y, z) => { const q = {x, z}; pushOut(q, y, GHOST_STEP); return Math.hypot(q.x - x, q.z - z) < 0.05 && Math.abs(groundAt(x, z, y) - y) < 0.05 && !specialBlocked(x, z, y); };
   const both = (a, b) => { const y = traceWalk(a, b, GHOST_STEP, SNAP); if (y === null || Math.abs(y - b.y) > 0.3) return false; const w = traceWalk(b, a, GHOST_STEP, SNAP); return w !== null && Math.abs(w - a.y) < 0.3; };
-  for (const [, s, pts] of testRoutes()){
+  // the restrooms are too narrow for the grid: a way into both rooms on every floor
+  const wc = L.slice(0, 4).flatMap(y => [[[-62.5, 14.8], [-65.6, 14.8], [-64.2, 12.6], [-64.2, 8.5]], [[-62.5, 14.8], [-59.6, 14.8], [-60.25, 12.8], [-60.25, 8.5]]].map(p => ['', [-62.5, y, 17.5], p]));
+  for (const [, s, pts] of [...testRoutes(), ...wc]){
     yield;
     let p = {x:s[0], y:s[1], z:s[2]}, last = free(p.x, p.y, p.z) ? add(p.x, p.y, p.z, true) : -1;
     for (const [tx, tz] of pts){
@@ -3105,7 +3116,7 @@ const flashBtn = document.getElementById('flashBtn');
 function setFlash(on){ flash.on = on; flashBtn.classList.toggle('on', on); flashBtn.setAttribute('aria-pressed', on); }
 let sparkNow = false;                                                    // F pressed with an empty flashlight
 function toggleFlash(){ if (!ghostGame || !running) return; if (ghostGame.battery <= 0) sparkNow = true; setFlash(!flash.on && ghostGame.battery > 0); snd.sound('click'); }
-addEventListener('keydown', e => { if (e.repeat || !ghostGame) return; if (e.code === 'KeyF') toggleFlash(); else if (e.code === 'KeyM') toast(snd.toggleMute() ? '聲音關閉 Sound off' : '聲音開啟 Sound on', 1); });
+addEventListener('keydown', e => { if (e.repeat || !ghostGame) return; if (e.code === 'KeyF') toggleFlash(); else if (e.code === 'KeyM'){ voice.hush(); toast(snd.toggleMute() ? '聲音關閉 Sound off' : '聲音開啟 Sound on', 1); } });
 flashBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); toggleFlash(); }, {passive:false});
 flashBtn.addEventListener('click', toggleFlash);
 for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, () => { if (ghostGame){ snd.start(); if (running) snd.ambience(true); } });   // browsers only allow sound after a click, key or touch
@@ -3176,8 +3187,10 @@ const GHOST_START = [UV(0, 7)[0], L[2], UV(0, 7)[1]];   // in the entrance hall 
 let ghostObjs = [], toastT = 0;
 function toast(html, s = 2.5, cls = ''){ if (toastEl.className.includes('alarm') && toastT > 0 && !cls) return;   // nothing covers the second-ghost warning
   toastEl.className = 'hud ' + cls; toastEl.innerHTML = html; toastEl.style.opacity = 1; toastT = s; }
+const subEl = document.getElementById('sub'), SUB_S = 3.5; let subT = 0;      // subtitle of the scream
+function subtitle(html){ subEl.innerHTML = html; subEl.style.opacity = 1; subT = SUB_S; }
 function drawLives(){ livesEl.innerHTML = Array.from({length:GAME.LIVES}, (_, i) => `<span class="${i < ghostGame.lives ? '' : 'lost'}">♥</span>`).join(''); livesEl.setAttribute('aria-label', `${ghostGame.lives} lives`); }
-const ghostPlayer = () => Q.has('bench') ? {x:-120, y:0, z:-70, light:false} : {x:player.pos.x, y:player.pos.y, z:player.pos.z, light:flash.on, kneel:player.kneel, look:viewHeading(), view:viewRay(), pick:pickNow, spark:sparkNow};   // ?ghost&bench: nobody to catch
+const ghostPlayer = () => Q.has('bench') ? {x:-120, y:0, z:-70, light:false} : {x:player.pos.x, y:player.pos.y, z:player.pos.z, light:flash.on, kneel:player.kneel, sex:charSex, look:viewHeading(), view:viewRay(), pick:pickNow, spark:sparkNow};   // ?ghost&bench: nobody to catch
 const clockEl = document.getElementById('clock'), CLOCK_SOON = 30;       // the last seconds are red
 function drawClock(){
   const s = Math.ceil(ghostGame.timeLeft), n = ghostGame.ghosts.length, txt = s > 0 ? clockText(s) : `鬼 Ghosts × ${n}`;
@@ -3189,7 +3202,7 @@ function drawBattery(){
   battEl.className = 'hud ' + (p <= 100*GAME.BATTERY_LOW ? 'low ' : '') + (lightOn() ? 'on' : ''); battEl.children[1].firstElementChild.style.width = p + '%'; battEl.lastElementChild.textContent = p ? p + '%' : wait > 0 ? `F ${wait} s` : wait < 0 ? '⚡' : 'F ✓';   // empty: when F works again
 }
 function startGhost(){
-  snd.start(); snd.ambience(true); toastT = 0; setNight(); renderer.toneMappingExposure = nightExposure(); setFlash(true); beatT = 1; myStep = 0;
+  snd.start(); snd.ambience(true); voice.prepare(); voice.hush(); toastT = 0; subT = 0; subEl.style.opacity = 0; setNight(); renderer.toneMappingExposure = nightExposure(); setFlash(true); beatT = 1; myStep = 0;
   player.pos.set(...GHOST_START); setKneel(false); Object.assign(player, {kneelT:0, vy:0, onGround:true, speed:0, stamina:1, prep:0, land:0, stepVis:0, heading:SPAWN_YAW - Math.PI});
   yaw = SPAWN_YAW; pitch = 0.28;
   ghostObjs.forEach(o => scene.remove(o));
@@ -3227,9 +3240,11 @@ function endGhost(won){
 }
 function updateGhost(dt){
   if (toastT > 0 && (toastT -= dt) <= 0) toastEl.style.opacity = 0;
+  if (subT > 0 && (subT -= dt) <= 0) subEl.style.opacity = 0;
   if (!ghostGame){ if (!running && !ghostNav) workNav(NAV_SLICE_MS); return; }
   const events = running ? ghostGame.update(dt, ghostPlayer()) : []; pickNow = null; sparkNow = false;
   for (const e of events){
+    if (e.type === 'peep'){ voice.scream(e.voice); subtitle(`「${voice.WORDS}」<br><small>${e.voice === 'f' ? 'Woman' : 'Man'}: “Aah! A pervert!”</small>`); }
     if (e.type === 'spare') snd.sound('spare');
     if (e.type === 'spareoff') snd.sound('click');
     if (e.type === 'door' || e.type === 'doorshut') snd.sound('door', doorPlace(e.door), e.type === 'doorshut');
@@ -3616,6 +3631,12 @@ function runGhostTests(out){                       // rule tests on an empty fie
     }
     add(`walks to ${it.zh} @ ${s.at} from all 4 floors`, !bad, bad || `at most ${worst.toFixed(0)} s`);
   }
+  if (part('items')){                                                 // restrooms: on every floor, for both characters, only past the right doorway
+    const bad = [], enter = (sex, x, f) => { const pl = {x:-62.5, y:L[f], z:14.8, light:true, sex}, game = createGame({world:ghostWorld, nav, player:pl}), at = (x, y, z) => nav.nodes.filter(n => n.patrol && Math.abs(n.y - y) < 0.1).reduce((a, b) => Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a), g = game.addGhost(at(-40, L[f], 17.5)), far = game.addGhost(at(0, L[(f + 2) % 4], -14)), log = [...game.update(DT, pl)]; g.heading = Math.PI/2;
+      Object.assign(pl, {x, z:9}); g.heading = Math.PI/2; log.push(...game.update(DT, pl)); const v = log.filter(e => e.type === 'peep'); if (v.length){ player.pos.set(...SPAWN); Object.assign(pl, {x:-120, y:0, z:-70}); let t = 0; for (; t < 40 && g.state === 'check'; t += DT) game.update(DT, pl); if (g.state !== 'search' || Math.hypot(g.pos.x - x, g.pos.z - 9) > 1.8 || far.state === 'check') bad.push(`${f + 1}F ghost ${g.state} at ${g.pos.x.toFixed(1)}, ${g.pos.y.toFixed(1)}, ${g.pos.z.toFixed(1)} after ${t.toFixed(1)} s, the other one ${far.state}, events ${log.map(e => e.type)}`); }
+      return v.map(e => e.voice).join(); };
+    for (const f of [0, 1, 2, 3]) for (const [sex, x, want] of [['m', -60.25, 'f'], ['m', -64.2, ''], ['f', -64.2, 'm'], ['f', -60.25, '']]) if (enter(sex, x, f) !== want) bad.push(`${f + 1}F ${sex} at ${x}`);
+    add('restrooms: the wrong one screams on every floor and the nearest ghost comes to look', !bad.length, bad.join(' | ')); }
   if (part('items')){                                                 // the player can pick up every item, and win by walking out of the main doors
     for (const k of [0, 1]){ const got = [], pl = {x:-120, y:0, z:-70, light:false}, game = createGame({world:ghostWorld, nav, player:pl, items:ITEMS, rng:() => k*0.6});
       for (const it of game.items) for (const kneel of [true, false]){ const s = standNear(it.spot), look = Math.atan2(it.spot.x - s.x, it.spot.z - s.z); Object.assign(pl, s, {kneel, look, pick:null}); game.update(1e-3, pl);
